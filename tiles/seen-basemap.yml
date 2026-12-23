@@ -1,0 +1,93 @@
+schema_name: SEEN basemap
+schema_description: Compact OpenStreetMap vector tiles for SEEN Route, built with planetiler
+attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap contributors</a>'
+args:
+  osm_path: { default: ../data/ksa/region.osm.pbf }
+  ocean_path: { default: ../data/raw/ne_10m_ocean.zip }
+sources:
+  osm: { type: osm, local_path: '${ args.osm_path }' }
+  ocean: { type: shapefile, local_path: '${ args.ocean_path }' }
+layers:
+- id: water
+  features:
+  - { source: ocean, geometry: polygon, min_zoom: 0, attributes: [{ key: kind, value: ocean }] }
+  - { source: osm, geometry: polygon, min_zoom: 6, min_size: 2, include_when: { natural: [water, bay], waterway: [riverbank, dock], landuse: [reservoir, basin] }, attributes: [{ key: kind, value: lake }, { key: name, tag_value: name, min_zoom: 11 }] }
+- id: landuse
+  features:
+  - source: osm
+    geometry: polygon
+    min_zoom: 7
+    min_size: 2
+    include_when: { landuse: [residential, industrial, commercial, retail, military, farmland, orchard, forest, grass, recreation_ground, cemetery, education], leisure: [park, garden, nature_reserve, golf_course, stadium, pitch], natural: [wood, scrub, sand, wetland, beach], amenity: [university, school, hospital, parking], aeroway: [aerodrome, apron], boundary: [national_park] }
+    attributes:
+    - { key: kind, value: '${ coalesce(feature.tags.leisure, coalesce(feature.tags.landuse, coalesce(feature.tags.natural, coalesce(feature.tags.amenity, coalesce(feature.tags.aeroway, "park"))))) }' }
+- id: buildings
+  features:
+  - source: osm
+    geometry: polygon
+    min_zoom: 13
+    min_size: 1
+    include_when: { building: __any__, 'building:part': __any__ }
+    attributes:
+    - { key: height, tag_value: height, type: string }
+    - { key: levels, tag_value: 'building:levels', type: string }
+- id: roads
+  features:
+  - source: osm
+    geometry: line
+    min_size: 0
+    min_zoom:
+      default_value: 13
+      overrides:
+        5: { highway: [motorway] }
+        6: { highway: [trunk] }
+        8: { highway: [primary] }
+        10: { highway: [secondary, motorway_link, trunk_link] }
+        11: { highway: [tertiary, primary_link, secondary_link, tertiary_link] }
+        12: { highway: [residential, unclassified, living_street, road] }
+    include_when: { highway: [motorway, trunk, primary, secondary, tertiary, residential, unclassified, living_street, road, service, track, motorway_link, trunk_link, primary_link, secondary_link, tertiary_link, pedestrian, footway, path, construction] }
+    attributes:
+    - { key: class, tag_value: highway }
+    - { key: name, tag_value: name, min_zoom: 10 }
+    - { key: name_en, tag_value: 'name:en', min_zoom: 10 }
+    - { key: ref, tag_value: ref, min_zoom: 7 }
+    - { key: bridge, value: 1, include_when: { bridge: [yes, viaduct, true, 1] }, min_zoom: 11 }
+    - { key: tunnel, value: 1, include_when: { tunnel: [yes, true, 1, building_passage] }, min_zoom: 11 }
+    - { key: oneway, value: 1, include_when: { oneway: [yes, 1, true] }, min_zoom: 14 }
+    - { key: unpaved, value: 1, include_when: { surface: [unpaved, dirt, sand, gravel, ground, compacted, fine_gravel, earth] }, min_zoom: 11 }
+  - { source: osm, geometry: line, min_zoom: 9, include_when: { railway: [rail, light_rail, subway] }, attributes: [{ key: class, value: rail }] }
+  - { source: osm, geometry: line, min_zoom: 11, include_when: { aeroway: [runway, taxiway] }, attributes: [{ key: class, tag_value: aeroway }] }
+- id: places
+  features:
+  - source: osm
+    geometry: point
+    min_zoom:
+      default_value: 13
+      overrides:
+        2: { place: [country] }
+        4: { place: [city] }
+        7: { place: [town] }
+        10: { place: [village, suburb] }
+        12: { place: [neighbourhood, quarter, hamlet] }
+    include_when: { place: [country, city, town, village, suburb, neighbourhood, quarter, hamlet, locality, island] }
+    attributes:
+    - { key: kind, tag_value: place }
+    - { key: name, tag_value: name }
+    - { key: name_ar, tag_value: 'name:ar' }
+    - { key: name_en, tag_value: 'name:en' }
+    - { key: capital, value: 1, include_when: { capital: [yes, 4] } }
+    - { key: pop, tag_value: population, type: long }
+- id: pois
+  features:
+  - source: osm
+    geometry: polygon_centroid_if_convex
+    min_zoom: 14
+    include_when: &poi { amenity: [fuel, charging_station, place_of_worship, hospital, clinic, university, school, restaurant, cafe, fast_food, bank, parking, police, townhall, pharmacy], shop: [mall, supermarket], tourism: [hotel, attraction, museum, viewpoint], aeroway: [aerodrome], leisure: [park, stadium], railway: [station], highway: [rest_area, services] }
+    attributes: &poia
+    - { key: kind, value: '${ coalesce(feature.tags.amenity, coalesce(feature.tags.shop, coalesce(feature.tags.tourism, coalesce(feature.tags.leisure, coalesce(feature.tags.aeroway, coalesce(feature.tags.highway, "station")))))) }' }
+    - { key: name, tag_value: name }
+    - { key: name_en, tag_value: 'name:en' }
+  - { source: osm, geometry: point, min_zoom: 14, include_when: *poi, attributes: *poia }
+- id: boundaries
+  features:
+  - { source: osm, geometry: line, min_zoom: 0, include_when: { __all__: [{ boundary: administrative }, { admin_level: 2 }] }, attributes: [{ key: level, value: 2 }] }

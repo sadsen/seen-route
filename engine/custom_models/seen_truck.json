@@ -1,0 +1,4 @@
+{
+  "priority": [ { "if": "hgv == NO", "multiply_by": "0" }, { "if": "hgv == DELIVERY || hgv == DESTINATION", "multiply_by": "0.3" } ],
+  "speed": [ { "if": "true", "multiply_by": "0.9" }, { "if": "true", "limit_to": "90" } ]
+}

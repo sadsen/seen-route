@@ -1,0 +1,9 @@
+{
+  "distance_influence": 10,
+  "priority": [
+    { "if": "!car_access", "multiply_by": "0" },
+    { "if": "road_access == PRIVATE", "multiply_by": "0.1" },
+    { "else_if": "road_access == DESTINATION || road_access == DELIVERY || road_access == CUSTOMERS", "multiply_by": "0.3" }
+  ],
+  "speed": [ { "if": "true", "limit_to": "car_average_speed" } ]
+}
