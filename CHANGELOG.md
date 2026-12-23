@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 — 2026-12-23
+
+- A short bridge that carries an ordinary street straight across a highway counts as a small bridge, not a flyover. Before, avoiding bridges sent drivers from Al Mahdiyah south through Laban instead of straight on over the Western Ring Road to Wadi Hanifa.
+- Routes that keep something out also weigh distance (one kilometre is worth 90 seconds), so they no longer go many kilometres around to save a minute. The quicker, longer road stays in the list.
+- Navigation: a start bar is always visible under the route; position, map and counters move continuously between fixes; the driven part leaves the blue line; time and distance left, arrival and distance driven are shown with a progress bar.
+- Fixed: an old cached position near the destination ended navigation at once.
+
 ## 1.2.0 — 2026-12-23
 
 - The start is the real position. If location was allowed before, it is read once on opening; otherwise an "Allow location" button asks for it, and a refusal explains how to turn it back on. Nothing is read before permission and positions are not stored.

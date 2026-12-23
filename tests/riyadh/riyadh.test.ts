@@ -46,7 +46,12 @@ describe('Riyadh: Al Mahdiyah to Diriyah', () => {
     expect(p.unmet).toBeUndefined(); expect(r.role).toBe('full'); expect(n(r, 'bridges') + n(r, 'tunnels')).toBe(0); expect(n(r, 'smallBridges')).toBeGreaterThan(0);
     expect(r.instructions.some((i) => /وادي حنيفة/.test(i.street))).toBe(true);
     const osm = raw(r.ways); expect(r.ways.filter((w) => isBridge(osm[w]!.tags) || isTunnel(osm[w]!.tags))).toEqual([]);
-    for (const f of r.features.filter((x) => x.type === 'smallBridge')) { expect(f.lengthM).toBeLessThanOrEqual(140); expect(f.facts).toMatchObject({ small: '1' }); expect(f.facts!.over).not.toBe('road'); }
+    for (const f of r.features.filter((x) => x.type === 'smallBridge')) { expect(f.lengthM).toBeLessThanOrEqual(140); expect(f.facts).toMatchObject({ small: '1' }); expect(f.facts!.over).not.toBe('rail'); }
+  });
+  it('goes straight on over the Western Ring Road and down to the wadi, without a detour through Laban', async () => {
+    const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), r = mainRoute(p, false)!; expect(r.ways).toContain(157620877); expect(r.ways).toContain(157620853);
+    for (const w of [261538855, 157620871]) expect(r.ways).not.toContain(w); // the ramp south to Laban
+    const f = r.features.find((x) => x.type === 'smallBridge' && x.facts?.over === 'road')!; expect(f.facts!.overName).toBe('الطريق الدائري الغربي'); expect(f.lengthM).toBeLessThan(100);
   });
   it('the suggestions are different roads, and all but the time-limited one keep the wishes', async () => {
     const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), keep = p.routes.filter((r) => r.role === 'full' || r.role === 'alternative'); expect(keep.length).toBeGreaterThan(1);

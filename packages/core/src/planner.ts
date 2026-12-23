@@ -64,8 +64,8 @@ export async function planRoute(engine: RoutingEngine & Partial<PlacesProvider>,
   if (req.alternatives !== false && req.stops.length === 2 && req.stops.every((s) => !s.via)) {
     // alternatives keep the same things out as the route they stand in for, and must be visibly different roads
     const cost = wish ? wish.cost : { ...full, strength }, cap = beyond ? beyond.timeMs * 1.3 : limit;
-    const [short, alt] = await Promise.all([wish ? optional(query({ ...cost, goal: 'shortest', strength: 1, levels: onlyBans(cost.levels) })) : null, optional(query(cost, { alternatives: 3 }))]);
-    for (const path of [...(short?.paths ?? []), ...(alt?.paths ?? [])]) if (path.timeMs <= cap && list.length < 3 && list.every((l) => !alike(path, l.path, 0.7)) && !alike(path, best, 0.7)) list.push({ path, role: 'alternative' });
+    const [short, quick, alt] = await Promise.all([wish ? optional(query({ ...cost, goal: 'shortest', strength: 1, levels: onlyBans(cost.levels) })) : null, wish ? optional(query({ ...cost, perKmSec: undefined })) : null, optional(query(cost, { alternatives: 3 }))]);
+    for (const path of [...(short?.paths ?? []), ...(quick?.paths ?? []), ...(alt?.paths ?? [])]) if (path.timeMs <= cap && list.length < 4 && list.every((l) => !alike(path, l.path, 0.7)) && !alike(path, best, 0.7)) list.push({ path, role: 'alternative' });
   }
   if (beyond) list.push({ path: best, role: 'preferred' });
   if (fastest) {
@@ -99,7 +99,7 @@ async function keepOut(engine: RoutingEngine, query: (c: CostPlan) => EngineQuer
   if (!wanted.length) return null;
   const attempt = async (keep: PrefId[]) => {
     const levels = { ...p.levels, ...Object.fromEntries(keep.map((id) => [id, 'forbid' as const])) };
-    const cost: CostPlan = { ...full, levels, minimize: wanted.filter((id) => !keep.includes(id)) };
+    const cost: CostPlan = { ...full, levels, minimize: wanted.filter((id) => !keep.includes(id)), perKmSec: 90 };
     const path = (await engine.route(query(cost)).catch((e) => { if (isMiss(e)) return null; throw e; }))?.paths[0];
     // a stop that lies on such a road must not be moved to another one
     if (!path || path.waypoints.some((w, i) => soft.waypoints[i] && meters(w, soft.waypoints[i]!) > 150) || brokenConstraints(path, { levels, params: p.params }, exclusions).length) return null;

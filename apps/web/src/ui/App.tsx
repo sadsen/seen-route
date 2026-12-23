@@ -3,7 +3,7 @@ import { useEffect, useRef, type CSSProperties, type JSX } from 'react';
 import { myLocation } from '../data/actions.ts';
 import { get, set, setSettings, tx, useStore, type Panel } from '../data/store.ts';
 import MapView, { fly, map } from '../map/MapView.tsx';
-import { Analysis, RoutePanel } from './route.tsx';
+import { Analysis, GoBar, RoutePanel } from './route.tsx';
 import { AlongPanel, AssistantPanel, DrawPanel, EntrancePanel, ExclusionsPanel, HomePanel, LoopPanel, MorePanel, PointPanel, PrefsPanel, ProfilesPanel, RatePanel, ReportPanel, SavedPanel, TripsPanel, VehiclesPanel } from './panels.tsx';
 import { AboutPanel, AccountPanel, LayersPanel, OfflinePanel, SettingsPanel } from './system.tsx';
 import { BOXED } from '../trial/flag.ts';
@@ -32,7 +32,7 @@ export function App() {
     </div>
     {nav ? <NavOverlay /> : <section className={`sheet ${sheet}`} ref={body} aria-label={tx('لوحة التحكم', 'Panel')}>
       <button className="grab" aria-label={sheet === 'full' ? tx('صغّر اللوحة', 'Shrink panel') : tx('كبّر اللوحة', 'Expand panel')} onPointerDown={(e) => { drag.current = { y: e.clientY, t: Date.now() }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerUp={(e) => { const d = drag.current; drag.current = null; if (!d) return; const dy = e.clientY - d.y; if (Math.abs(dy) > 24) step(dy < 0 ? 1 : -1); else step(sheet === 'full' ? -1 : 1); }} onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'Enter') step(1); if (e.key === 'ArrowDown') step(-1); }} />
-      <P />
+      <P />{panel === 'route' && <GoBar />}
       <nav className="tabs" aria-label={tx('الأقسام', 'Sections')}>{tabs.map(([p, I, t, own]) => <button key={p} aria-current={own.includes(panel) ? 'page' : undefined} onClick={() => set({ panel: p === 'home' && !own.includes(panel) && hasPlan ? 'route' : p, sheet: p === 'home' ? 'half' : 'full', draw: null, pickFor: null })}><I size={21} />{t}</button>)}</nav>
     </section>}
     {pickFor !== null && !nav && <div className="toast" role="status"><span>{pickFor === 'start' ? tx('اضغط على الخريطة عند نقطة الانطلاق', 'Tap the map at your start') : pickFor === 'end' ? tx('اضغط على الخريطة عند الوجهة', 'Tap the map at your destination') : tx('اضغط على الخريطة عند المحطة', 'Tap the map at the stop')}</span><button onClick={() => set({ pickFor: null, sheet: 'half' })}>{tx('إلغاء', 'Cancel')}</button></div>}

@@ -13,6 +13,8 @@ export interface CostPlan {
   preferredWays?: number[];
   /** avoided items that could not be kept out entirely: weigh them heavily so that as few as possible remain */
   minimize?: PrefId[];
+  /** Seconds a driver would rather spend than drive one kilometre more. Keeps a route from going far around to save a minute. */
+  perKmSec?: number;
 }
 export interface EngineQuery {
   stops: Stop[];

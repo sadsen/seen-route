@@ -3,7 +3,7 @@ import { AttributionControl, GeoJSONSource, Map as GLMap, Marker, ScaleControl, 
 import { TRIAL } from '../trial/flag.ts';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { bboxOf, circle, cumulative, meters, project, type LngLat, type Route } from '@seen/core';
+import { bboxOf, circle, cumulative, meters, pointAt, project, type LngLat, type Route } from '@seen/core';
 import { reportsIn } from '../data/api.ts';
 import { dragRoute, fillSlot, pickRoute, setStops } from '../data/actions.ts';
 import { activeRoute, get, persistSession, set, tx, useStore } from '../data/store.ts';
@@ -20,11 +20,11 @@ const poly = (r: LngLat[], properties = {}): GeoJSON.Feature => ({ type: 'Featur
 const pt = (coordinates: LngLat, properties = {}): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates } });
 const fc = (features: GeoJSON.Feature[]): FC => ({ type: 'FeatureCollection', features });
 const EMPTY = fc([]);
-export const COLORS = { brand: '#0c7c78', route: '#1a73e8', routeCase: '#0b3d91', alt: '#6d7f96', altCase: '#3d4b5f', hot: '#d9482b', like: '#2f8f4e' };
+export const COLORS = { brand: '#0c7c78', route: '#1a73e8', routeCase: '#0b3d91', alt: '#6d7f96', altCase: '#3d4b5f', done: '#9aa5b1', hot: '#d9482b', like: '#2f8f4e' };
 
 function overlays(m: GLMap) {
   const src = (id: string) => { if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: EMPTY }); };
-  ['areas', 'explored', 'alts', 'route', 'feat', 'pts', 'draw', 'me', 'drag'].forEach(src);
+  ['areas', 'explored', 'alts', 'done', 'route', 'feat', 'pts', 'draw', 'me', 'drag'].forEach(src);
   const add = (l: Parameters<GLMap['addLayer']>[0]) => { if (!m.getLayer(l.id)) m.addLayer(l, m.getLayer('t-road') && l.type !== 'symbol' ? 't-road' : undefined); };
   const round = { 'line-cap': 'round', 'line-join': 'round' } as const, w = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 9, a, 17, b] as never;
   add({ id: 'areas', type: 'fill', source: 'areas', paint: { 'fill-color': COLORS.hot, 'fill-opacity': 0.16 } });
@@ -33,6 +33,7 @@ function overlays(m: GLMap) {
   add({ id: 'alts-case', type: 'line', source: 'alts', layout: round, paint: { 'line-color': COLORS.altCase, 'line-width': w(5, 14), 'line-opacity': 0.7 } });
   add({ id: 'alts', type: 'line', source: 'alts', layout: round, paint: { 'line-color': COLORS.alt, 'line-width': w(3.5, 10) } });
   add({ id: 'alts-hit', type: 'line', source: 'alts', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 26 } });
+  add({ id: 'done', type: 'line', source: 'done', layout: round, paint: { 'line-color': COLORS.done, 'line-width': w(4, 12), 'line-opacity': 0.8 } });
   add({ id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': COLORS.routeCase, 'line-width': w(6, 17) } });
   add({ id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(4, 12) } });
   add({ id: 'route-hit', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 34 } });
@@ -46,11 +47,26 @@ function overlays(m: GLMap) {
 }
 const data = (id: string, d: FC) => (map?.getSource(id) as GeoJSONSource | undefined)?.setData(d);
 
+let driven: { points: LngLat[]; cum: number[]; along: number } | null = null;
+/** While navigating, the part already driven is taken off the blue line and left in grey. */
+export function setDriven(d: typeof driven) { driven = d; drawRoute(activeRoute(get())?.points); }
+function drawRoute(points?: LngLat[]) {
+  if (!points) { data('route', EMPTY); return data('done', EMPTY); }
+  if (!driven || driven.points !== points) { data('route', fc([line(points, { color: COLORS.route })])); return data('done', EMPTY); }
+  const { cum, along } = driven, here = pointAt(points, cum, along); let i = cum.findIndex((x) => x > along); if (i < 0) i = points.length;
+  data('done', fc([line([...points.slice(0, i), here])])); data('route', i < points.length ? fc([line([here, ...points.slice(i)], { color: COLORS.route })]) : EMPTY);
+}
+let mePin: Marker | null = null;
+export function placeMe(point: LngLat | null, heading?: number | null) {
+  if (!map || !point) { mePin?.remove(); mePin = null; return; }
+  if (!mePin) { const d = document.createElement('div'); d.className = 'me-pin'; mePin = new Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(point).addTo(map); }
+  mePin.setLngLat(point).setRotation(heading ?? 0); mePin.getElement().classList.toggle('dir', heading != null);
+}
 export function paint() {
   if (!map) return;
   const s = get(), r = activeRoute(s);
   data('alts', fc((s.nav ? [] : (s.plan?.routes ?? [])).filter((x) => x.id !== s.routeId).map((x) => line(x.points, { id: x.id }))));
-  data('route', r ? fc([line(r.points, { color: COLORS.route })]) : EMPTY);
+  drawRoute(r?.points);
   data('feat', r && s.highlight ? fc(r.features.filter((f) => f.type === s.highlight).flatMap((f) => [...(f.to > f.from ? [line(r.points.slice(f.from, f.to + 1))] : []), pt(f.at)])) : EMPTY);
   data('areas', fc(s.items.exclusion.filter((x) => x.enabled && x.polygon).map((x) => poly(x.polygon!, { id: x.id }))));
   data('explored', s.settings.showExplored && !s.nav ? fc(s.items.trip.filter((t) => t.line && t.line.length > 1).map((t) => line(t.line!))) : EMPTY);
@@ -88,7 +104,7 @@ function labelSpots(lines: LngLat[][]): LngLat[] {
   return some.map((l, i) => { let best = l[30]!, top = -1; for (const p of l) { const v = Math.min(near(p, some.flatMap((o, j) => (j === i ? [] : o))), 0.08) + 2 * Math.min(near(p, used), 0.22); if (v > top) { top = v; best = p; } } used.push(best); return best; });
 }
 export default function MapView() {
-  const el = useRef<HTMLDivElement>(null), markers = useRef<Marker[]>([]), meMarker = useRef<Marker | null>(null);
+  const el = useRef<HTMLDivElement>(null), markers = useRef<Marker[]>([]);
   const basemap = useStore((s) => s.settings.basemap), theme = useStore((s) => s.settings.theme), threeD = useStore((s) => s.settings.threeD), lang = useStore((s) => s.settings.lang), config = useStore((s) => s.config);
   const plan = useStore((s) => s.plan), routeId = useStore((s) => s.routeId), stops = useStore((s) => s.stops), picked = useStore((s) => s.picked), items = useStore((s) => s.items), draw = useStore((s) => s.draw), highlight = useStore((s) => s.highlight), along = useStore((s) => s.along), nav = useStore((s) => s.nav), needStart = useStore((s) => s.needStart), me = useStore((s) => s.me), showReports = useStore((s) => s.settings.showReports), showExplored = useStore((s) => s.settings.showExplored);
 
@@ -179,12 +195,8 @@ export default function MapView() {
     if (picked) { const d = document.createElement('div'); d.className = 'pick-pin'; markers.current.push(new Marker({ element: d, anchor: 'bottom' }).setLngLat(picked.point).addTo(map)); }
   }, [stops, needStart, picked, nav, lang]);
 
-  useEffect(() => {
-    if (!map || !me) { meMarker.current?.remove(); meMarker.current = null; return; }
-    if (!meMarker.current) { const d = document.createElement('div'); d.className = 'me-pin'; meMarker.current = new Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(me.point).addTo(map); }
-    meMarker.current.setLngLat(me.point).setRotation(me.heading ?? 0);
-    meMarker.current.getElement().classList.toggle('dir', me.heading != null);
-  }, [me]);
+  useEffect(() => { if (!get().nav) placeMe(me?.point ?? null, me?.heading); }, [me, nav]); // during navigation the overlay moves it on every frame
+  useEffect(() => () => placeMe(null), []);
   return <div ref={el} className="map" role="application" aria-label={tx('الخريطة', 'Map')} />;
 }
 export type { Route };

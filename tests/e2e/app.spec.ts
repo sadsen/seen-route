@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+const line = (p: Page) => p.evaluate(() => new Promise<[number, number][]>((ok) => { const r = indexedDB.open('seen-route'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { const s = (q.result as any[]).find((i) => i.kind === 'session').data; ok(s.plan.routes.find((x: any) => x.id === s.routeId).points); r.result.close(); }; }; }));
 const OLAYA = '24.7136, 46.6753';
 /** Every test fails on page errors and on any request that leaves the origin. */
 const test = base.extend<{ watch: void }>({
@@ -158,8 +159,19 @@ test('navigation: instructions advance, voice speaks, rerouting keeps the same p
   await expect(page.getByText('خرجت عن المسار.')).toBeVisible(); const re = page.waitForRequest((r) => r.url().endsWith('/api/plan')); await page.getByRole('button', { name: 'أعد حساب المسار' }).click(); const b = (await re).postDataJSON(); expect(b.profile.levels.tunnels).toBe('forbid'); expect(b.stops.at(-1).point).toEqual([A[0], A[1]]);
   await expect(page.getByText('خرجت عن المسار.')).toHaveCount(0); expect(await page.evaluate(() => (window as any).__said.length)).toBeGreaterThan(0); await page.getByRole('button', { name: 'إغلاق' }).click(); await expect(page.locator('.tabs')).toBeVisible();
 });
+test('live navigation: starts from the bar under the route, counts the driven distance down between fixes, and trims the blue line', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']); await page.goto('about:blank'); await routed(page); const go = page.getByTestId('go'); await expect(go).toBeInViewport(); await expect(go).toContainText('كم');
+  const pts: [number, number][] = await line(page), m = (a: number[], b: number[]) => Math.hypot((a[0]! - b[0]!) * 101000, (a[1]! - b[1]!) * 111195), at = (d: number) => { for (let i = 1; i < pts.length; i++) { const l = m(pts[i - 1]!, pts[i]!); if (l > 0 && d <= l) return [pts[i - 1]![0] + (pts[i]![0] - pts[i - 1]![0]) * d / l, pts[i - 1]![1] + (pts[i]![1] - pts[i - 1]![1]) * d / l]; d -= l; } return pts.at(-1)!; };
+  const put = async (d: number) => { const p = at(d); await context.setGeolocation({ longitude: p[0]!, latitude: p[1]!, accuracy: 5 }); }; await put(0); await go.getByRole('button', { name: 'ابدأ الملاحة' }).click(); await expect(page.getByTestId('eta')).toContainText('قطعت');
+  const seen = await page.evaluateHandle(() => { const l: string[] = []; const f = () => { const p = document.querySelector('.me-pin') as HTMLElement | null; if (p) { const c = (window as any).__map.unproject((() => { const r = p.getBoundingClientRect(), b = (window as any).__map.getContainer().getBoundingClientRect(); return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; })()); l.push(`${c.lng.toFixed(5)},${c.lat.toFixed(5)}`); } setTimeout(f, 100); }; f(); return l; });
+  for (let i = 1; i <= 8; i++) { await put(i * 45); await page.waitForTimeout(700); }
+  await expect(page.getByTestId('eta')).toContainText(/قطعت (3|4)\d0 م/); expect(new Set(await seen.jsonValue()).size).toBeGreaterThan(16); // more places shown than the 9 fixes given
+  const cut = await page.evaluate(() => { const g = (id: string) => (window as any).__map.getSource(id)._data; const c = (x: any) => (x.geojson ?? x).features?.[0]?.geometry.coordinates; return { done: c(g('done')), left: c(g('route')) }; });
+  expect(cut.done.at(-1)).toEqual(cut.left[0]); expect(m(cut.left[0], pts[0]!)).toBeGreaterThan(100); expect(cut.done[0]).toEqual(pts[0]);
+  await page.getByRole('button', { name: 'إغلاق' }).click(); await expect(go).toBeVisible(); expect(await page.evaluate(() => { const d = (window as any).__map.getSource('done')._data; return (d.geojson ?? d).features.length; })).toBe(0);
+});
 test('simulation runs, is labelled, and is never stored as a trip; landscape stays usable', async ({ page }) => {
-  await routed(page); await page.getByRole('button', { name: 'محاكاة' }).click(); await expect(page.locator('.sim')).toHaveText('محاكاة'); await expect(page.locator('.speed .now b')).toBeVisible(); await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(300); expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await routed(page); await page.getByRole('button', { name: 'محاكاة' }).click(); await expect(page.locator('.sim')).toHaveText(/^محاكاة( ×\d+)?$/); await expect(page.locator('.speed .now b')).toBeVisible(); await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(300); expect(await overflow(page)).toBeLessThanOrEqual(0);
   const top = (await page.locator('.nav-top').boundingBox())!, bot = (await page.locator('.nav-bot').boundingBox())!; expect(top.y + top.height).toBeLessThan(bot.y); await page.getByRole('button', { name: 'إغلاق' }).click(); expect((await items(page)).filter((i) => i.kind === 'trip')).toEqual([]);
 });
 test('privacy: no location request and no history before consent; deleting removes everything', async ({ page, context }) => {

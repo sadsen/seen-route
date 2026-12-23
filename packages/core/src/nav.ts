@@ -34,6 +34,8 @@ export class Navigator {
   private along = 0;
   private index = 0;
   private bad = 0;
+  private jumps = 0; // phones often send one old, cached position first: so a leap along the route needs a second fix to confirm it
+  private first = true;
   private spoken = new Set<string>();
   private routeLimit: { to: number; v: number | null }[];
   readonly route: Route;
@@ -60,7 +62,9 @@ export class Navigator {
     let from = this.index;
     while (from > 0 && this.cum[from]! > this.along - 60) from--;
     let pr = project(points, this.cum, fix.point, from, to + 1);
-    if (pr.distance > 80) { const g = project(points, this.cum, fix.point); if (g.distance < 30) pr = g; }
+    if (pr.distance > 80) { const g = project(points, this.cum, fix.point); if (g.distance < 30) { if (++this.jumps > 1) pr = g; } else this.jumps = 0; } else this.jumps = 0;
+    if (this.first && pr.along > 500) pr = { ...pr, along: this.along, index: this.index }; // not believed yet
+    this.first = false;
     const tolerance = Math.max(35, Math.min(80, (fix.accuracyM ?? 10) * 1.5));
     const dir = bearing(points[pr.index]!, points[Math.min(pr.index + 1, points.length - 1)]!);
     const moving = (fix.speedMs ?? 0) > 3;
@@ -90,6 +94,15 @@ export class Navigator {
       next, after: nextIdx > 0 ? (ins[nextIdx + 1] ?? null) : null, toNextM, speedKmh: fix.speedMs == null ? null : Math.round(fix.speedMs * 3.6),
       limitKmh: this.routeLimit.find((l) => l.to > this.index)?.v ?? null, offRoute, arrived, say,
     };
+  }
+  /** What is left from any position on the route: lets the screen count down between two location fixes. */
+  progress(along: number): { along: number; remainingM: number; remainingMs: number; next: Instruction | null; toNextM: number } {
+    const total = this.cum.at(-1)!, a = Math.max(0, Math.min(total, along)); let k = this.index;
+    while (k > 0 && this.cum[k]! > a) k--;
+    while (k < this.cum.length - 2 && this.cum[k + 1]! <= a) k++;
+    const t = this.timeAt[k]! + ((this.timeAt[k + 1] ?? this.route.timeMs) - this.timeAt[k]!) * Math.min(1, (a - this.cum[k]!) / Math.max(1, (this.cum[k + 1] ?? total) - this.cum[k]!));
+    const next = this.route.instructions.find((i, n) => n > 0 && this.cum[i.from]! > a) ?? null;
+    return { along: a, remainingM: total - a, remainingMs: Math.max(0, this.route.timeMs - t), next, toNextM: next ? this.cum[next.from]! - a : total - a };
   }
   /** Stops not reached yet, for rerouting with the same preferences. */
   remainingStops<T extends { point: LngLat }>(stops: T[]): T[] {

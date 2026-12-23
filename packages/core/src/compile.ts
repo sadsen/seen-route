@@ -66,13 +66,14 @@ export function compileGraphHopper(plan: CostPlan, ends: LngLat[], supported: Re
     }
   }
 
+  if (plan.perKmSec) m.distance_influence = plan.perKmSec;
   // 2. overall goal
   for (const [id, w] of Object.entries(GOAL_PREFS[plan.goal] ?? {}) as [PrefId, number][])
     if ((plan.levels[id] ?? 'allow') === 'allow' && PREF[id].ev.every((e) => supported.has(e))) soft(id, w);
   if (s > 0) {
-    if (plan.goal === 'shortest') m.distance_influence = Math.round(10 + 3000 * s);
+    if (plan.goal === 'shortest') m.distance_influence = Math.max(plan.perKmSec ?? 0, Math.round(10 + 3000 * s));
     if (plan.goal === 'eco') {
-      m.distance_influence = Math.round(10 + 60 * s);
+      m.distance_influence = Math.max(plan.perKmSec ?? 0, Math.round(10 + 60 * s));
       m.priority.push({ if: 'car_average_speed > 110', multiply_by: f(0.7 ** s) }, { else_if: 'car_average_speed > 95', multiply_by: f(0.85 ** s) });
     }
     if (plan.goal === 'scenic' && supported.has('seen_scenic')) {

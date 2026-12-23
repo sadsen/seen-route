@@ -64,7 +64,7 @@ export function RoutePanel() {
       </div>}
       {r && <>
         <Summary r={r} />
-        <div className="btns">{BOXED ? <button className="btn main" onClick={() => startNav(true)}><Navigation size={18} />{tx('محاكاة الملاحة', 'Simulate navigation')}</button> : <button className="btn main" onClick={() => startNav(false)}><Navigation size={18} />{tx('ابدأ الملاحة', 'Start navigation')}</button>}<button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
+        <div className="btns"><button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
         {r.role === 'fastest' && <div className="msg warn">{tx('هذا المسار للمقارنة ولا يراعي تفضيلاتك أو استبعاداتك.', 'This one is for comparison. It ignores your preferences and exclusions.')}</div>}
         <Structures r={r} />
         <Departure />
@@ -102,6 +102,12 @@ function Summary({ r }: { r: Route }) {
     [tx('الإشارات', 'Signals'), n(k.signals)], [tx('الانعطافات', 'Turns'), n(k.turns)], [tx('الدوارات', 'Roundabouts'), n(k.roundabouts)], [tx('جسور كبيرة', 'Large bridges'), n(k.bridges)], [tx('جسور صغيرة', 'Small bridges'), n(k.smallBridges)], [tx('الأنفاق', 'Tunnels'), n(k.tunnels)]];
   return <section className="box trip" data-testid="trip" aria-label={tx('معلومات الرحلة', 'Trip details')}><dl>{rows.map(([t, x]) => <div key={t}><dt>{t}</dt><dd>{x}</dd></div>)}</dl></section>;
 }
+/** Always in view under the route panel: what the trip costs and the button that starts it. */
+export function GoBar() {
+  const r = useStore(activeRoute), at = useStore((s) => s.departAt), planning = useStore((s) => s.planning); if (!r) return null;
+  return <div className="go" data-testid="go"><div><b>{dur(r.timeMs)}</b> <span>{dist(r.distance)}</span><small>{tx('الوصول', 'Arrive')} {clock((at ? +new Date(at) : Date.now()) + r.timeMs)}</small></div>
+    <button className="btn" disabled={planning} onClick={() => startNav(BOXED)}><Navigation size={20} />{BOXED ? tx('محاكاة الملاحة', 'Simulate navigation') : tx('ابدأ الملاحة', 'Start navigation')}</button></div>;
+}
 /** Every bridge and tunnel of the selected route with the facts the map records about it. Heights are rarely recorded, and that is said. */
 function Structures({ r }: { r: Route }) {
   const avoiding = useStore((s) => (s.draft.levels.bridges ?? 'allow') !== 'allow'), list = r.features.filter((f) => f.type === 'smallBridge' || f.type === 'bridge' || f.type === 'tunnel'), small = list.filter((f) => f.type === 'smallBridge');
@@ -114,7 +120,7 @@ function Structures({ r }: { r: Route }) {
       x.maxspeed && tx(`السرعة ${x.maxspeed} كم/س`, `limit ${x.maxspeed} km/h`), x.maxweight && tx(`أقصى وزن ${x.maxweight} طن`, `max weight ${x.maxweight} t`), tx(`على بعد ${dist(f.alongM)} من البداية`, `${dist(f.alongM)} from the start`)].filter(Boolean).join('، ');
   };
   return <Section title={tx('الجسور والأنفاق على هذا المسار', 'Bridges and tunnels on this route')}>
-    {avoiding && small.length > 0 && !list.some((f) => f.type === 'bridge') && <div className="msg good" data-testid="small-bridges">{cnt(small.length, ['في هذا المسار جسر صغير واحد فقط', 'في هذا المسار جسران صغيران فقط', 'جسور صغيرة فقط في هذا المسار', 'جسرًا صغيرًا فقط في هذا المسار'], ['small bridge only on this route', 'small bridges only on this route'])}. {small.length === 1 ? tx('لا يعلو طريقًا، ولا يوجد في المسار جسر كبير مثل جسور الدائري.', 'It passes over no road, and there is no large flyover.') : tx('لا يعلو أي منها طريقًا، ولا يوجد في المسار جسر كبير مثل جسور الدائري.', 'None passes over a road, and there is no large flyover.')}</div>}
+    {avoiding && small.length > 0 && !list.some((f) => f.type === 'bridge') && <div className="msg good" data-testid="small-bridges">{cnt(small.length, ['في هذا المسار جسر صغير واحد فقط', 'في هذا المسار جسران صغيران فقط', 'جسور صغيرة فقط في هذا المسار', 'جسرًا صغيرًا فقط في هذا المسار'], ['small bridge only on this route', 'small bridges only on this route'])}. {tx('لا يوجد في المسار جسر كبير مثل جسور الدائري.', 'There is no large flyover on it.')} {small.some((f) => f.facts?.over === 'road') && tx('منها ما يعبر به شارعك فوق طريق سريع مباشرة، ولا بديل للاستمرار للأمام غيره.', 'Some carry your street straight across a highway, which is the only way straight on.')}</div>}
     <div data-testid="structures">{[...small, ...list.filter((f) => f.type !== 'smallBridge')].slice(0, 15).map((f, i) => <button key={i} className="row" onClick={() => { set({ highlight: f.type, sheet: 'half' }); fly(f.at, 16); }}><span className="grow"><span className="t">{f.type === 'smallBridge' ? tx('جسر صغير', 'Small bridge') : f.type === 'bridge' ? tx('جسر كبير', 'Large bridge') : tx('نفق', 'Tunnel')}{f.facts?.name && <>: <bdi>{f.facts.name}</bdi></>}</span><small>{facts(f)}</small></span></button>)}</div>
   </Section>;
 }

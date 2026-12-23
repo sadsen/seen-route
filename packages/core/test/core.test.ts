@@ -76,6 +76,12 @@ describe('navigation', () => {
     const n = new Navigator(route, 'ar'); n.update(fix(46.602, 24.7));
     const s = [1, 2, 3].map(() => n.update(fix(46.604, 24.703)).offRoute); expect(s).toEqual([false, false, true]);
   });
+  it('one stale position near the destination neither jumps nor arrives; two fixes there do', () => {
+    const end = route.points.at(-1)!, n = new Navigator(route, 'ar'), s = n.update(fix(end[0], end[1])); expect(s.arrived).toBe(false); expect(s.along).toBeLessThan(50);
+    const t = n.update(fix(route.points[0]![0], route.points[0]![1])); expect(t.arrived).toBe(false); expect(t.offRoute).toBe(false);
+    const m = new Navigator(route, 'ar'); expect([0, 1, 2].map(() => m.update(fix(end[0], end[1])).arrived).at(-1)).toBe(true);
+  });
+  it('counts down between two fixes', () => { const n = new Navigator(route, 'ar'), s = n.update(fix(46.602, 24.7)), a = n.progress(s.along), b = n.progress(s.along + 50); expect(a.remainingM).toBeCloseTo(s.remainingM, 3); expect(a.remainingMs).toBeCloseTo(s.remainingMs, 0); expect(a.remainingM - b.remainingM).toBeCloseTo(50, 3); expect(b.remainingMs).toBeLessThan(a.remainingMs); expect(n.progress(1e9).remainingM).toBe(0); expect(n.progress(1e9).remainingMs).toBeLessThan(1); });
   it('detects driving the wrong way', () => { const n = new Navigator(route, 'ar'); const s = [0, 1, 2].map((i) => n.update(fix(46.604 - i * 0.0002, 24.7, 270)).offRoute); expect(s[2]).toBe(true); });
 });
 

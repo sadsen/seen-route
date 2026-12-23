@@ -5,7 +5,8 @@
 
 Writes  roads.osm.pbf  highways/ferries + their nodes + turn restrictions, with one derived tag
                        (seen:uturn=yes on short one-way connectors that reverse the direction of travel,
-                       seen:smallbridge=yes on short bridges that pass over no road or railway, e.g. wadi crossings)
+                       seen:smallbridge=yes on short bridges over no road or railway, e.g. wadi crossings, and on short
+                       bridges that carry an ordinary street straight across a highway below it)
         places.tsv     id kind lat lon weight name name_ar name_en detail   (search + POIs)
         nodes.tsv      type subtype lat lon way_ids                         (signals, bumps, barriers ...; bridge/tunnel rows carry recorded facts)
 Everything is ODbL (c) OpenStreetMap contributors.
@@ -65,8 +66,9 @@ for w in osmium.FileProcessor(tmp_roads).with_locations():
         if i < len(pts) - 1: dep.setdefault(ref, []).append(bearing(c, pts[i + 1][1]))
 uturn = {wid for wid, a, b in cand if a in arr and b in dep and any(angdiff(x, y) > 150 for x in arr[a] for y in dep[b])}
 
-# --- pass 2: what does every bridge pass over? Small = short, on an ordinary road, one level up, and no road or railway below ---
-SMALL_M, BIG_ROADS = 130, {"motorway", "motorway_link", "trunk", "trunk_link"}
+# --- pass 2: what does every bridge pass over? Small = short, on an ordinary road, one level up, and either no road or railway below,
+# or a street that simply continues across a motorway/trunk (there is no other way straight on, and it is not a flyover that skips a junction) ---
+SMALL_M, BIG_ROADS, STREETS = 130, {"motorway", "motorway_link", "trunk", "trunk_link"}, {"secondary", "tertiary", "unclassified", "residential", "living_street", "service"}
 RAILS = {"rail", "light_rail", "subway", "tram", "narrow_gauge"}
 tmp_under = P("tmp-under.osm.pbf")
 run("tags-filter", src, "w/highway", "w/waterway", "w/natural=water", "w/railway", "-o", tmp_under)
@@ -85,7 +87,7 @@ for w in osmium.FileProcessor(tmp_roads).with_locations():
     if not w.is_way() or not (on(w.tags, "bridge") or on(w.tags, "tunnel")) or w.tags.get("highway", "footway") in NOT_CAR: continue
     pts = [(n.location.lon, n.location.lat) for n in w.nodes if n.location.valid()]
     if len(pts) < 2: continue
-    built[w.id] = {"t": dict(w.tags), "pts": pts, "len": sum(dist(a, b) for a, b in zip(pts, pts[1:])), "over": {}}
+    built[w.id] = {"t": dict(w.tags), "pts": pts, "len": sum(dist(a, b) for a, b in zip(pts, pts[1:])), "over": {}, "across": ""}
     if on(w.tags, "bridge"):
         for a, b in zip(pts, pts[1:]):
             for c in cells(a, b): near.setdefault(c, []).append((w.id, a, b))
@@ -98,12 +100,14 @@ for w in osmium.FileProcessor(tmp_under).with_locations():
     for a, b in zip(pts, pts[1:]):
         for c in cells(a, b):
             for wid, p, q in near.get(c, ()):
-                if wid != w.id and (kind == "water" or l < layer(built[wid]["t"])) and crosses(p, q, a, b): built[wid]["over"].setdefault(kind, t.get("name", ""))
-small = {i for i, b in built.items() if on(b["t"], "bridge") and not {"road", "rail"} & b["over"].keys() and b["len"] <= SMALL_M and layer(b["t"]) <= 1 and b["t"]["bridge"] != "viaduct"
+                if wid != w.id and (kind == "water" or l < layer(built[wid]["t"])) and crosses(p, q, a, b):
+                    built[wid]["over"].setdefault(kind, t.get("name", ""))
+                    if hw in ("motorway", "trunk"): built[wid]["across"] = built[wid]["over"]["road"] = t.get("name", "") or "-"
+small = {i for i, b in built.items() if on(b["t"], "bridge") and "rail" not in b["over"] and ("road" not in b["over"] or b["across"] and b["t"]["highway"] in STREETS) and b["len"] <= SMALL_M and layer(b["t"]) <= 1 and b["t"]["bridge"] != "viaduct"
          and b["t"]["highway"] not in BIG_ROADS}
 def facts(i, b):
     t, over = b["t"], next((k for k in ("road", "rail", "water") if k in b["over"]), "")
-    d = {"len": round(b["len"]), "small": "1" if i in small else "", "over": over, "overName": b["over"].get(over, ""), "layer": t.get("layer", ""), "height": t.get("height", ""), "width": t.get("width", ""), "lanes": t.get("lanes", ""),
+    d = {"len": round(b["len"]), "small": "1" if i in small else "", "over": over, "overName": b["over"].get(over, "").strip("-"), "layer": t.get("layer", ""), "height": t.get("height", ""), "width": t.get("width", ""), "lanes": t.get("lanes", ""),
          "maxheight": t.get("maxheight", ""), "maxweight": t.get("maxweight", ""), "maxspeed": t.get("maxspeed", ""), "name": t.get("bridge:name") or t.get("tunnel:name") or t.get("name", ""), "surface": t.get("surface", "")}
     return ";".join(f"{k}={str(v).replace(';', ',').replace(chr(9), ' ')}" for k, v in d.items() if v not in ("", None))
 print("bridges", sum(on(b["t"], "bridge") for b in built.values()), "small", len(small), flush=True)
