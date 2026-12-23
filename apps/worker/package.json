@@ -1,0 +1,3 @@
+{ "name": "@seen/worker", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy", "migrate:local": "wrangler d1 migrations apply seen-route --local", "migrate:remote": "wrangler d1 migrations apply seen-route --remote" },
+  "dependencies": { "@seen/core": "*", "hono": "^4" }, "devDependencies": { "wrangler": "^4", "@cloudflare/workers-types": "^4" } }

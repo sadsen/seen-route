@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "seen-route",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/tiles/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "seen-route", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  // R2 bucket for self-hosted PMTiles; leave out when TILES_ORIGIN is used instead
+  // "r2_buckets": [{ "binding": "TILES", "bucket_name": "seen-route-tiles" }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  "vars": { "ENGINE_URL": "http://127.0.0.1:8989", "TILES_ORIGIN": "", "PUBLIC_ORIGIN": "" },
+  "observability": { "enabled": true }
+  // secrets (wrangler secret put): ENGINE_TOKEN, ADMIN_SETUP_TOKEN, AI_PARSER_URL, AI_PARSER_KEY
+}
