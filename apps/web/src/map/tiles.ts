@@ -3,9 +3,11 @@ import { PMTiles } from 'pmtiles';
 import { bboxOf, type LngLat } from '@seen/core';
 import * as db from '../data/db.ts';
 import { platform } from '../platform/index.ts';
+import { basemap } from '../trial/none.ts';
+import { TRIAL } from '../trial/flag.ts';
 
 let archive: PMTiles | null = null;
-export function setArchive(url: string) { const full = url.startsWith('/') ? new URL(platform.apiBase + url, location.href).href : url; if (archive?.source.getKey() !== full) archive = new PMTiles(full); }
+export function setArchive(url: string) { if (TRIAL) { archive ??= new PMTiles(basemap); return; } const full = url.startsWith('/') ? new URL(platform.apiBase + url, location.href).href : url; if (archive?.source.getKey() !== full) archive = new PMTiles(full); }
 const empty = new ArrayBuffer(0);
 /** seen://z/x/y : downloaded areas first, then the server (HTTP range requests on one PMTiles file). */
 export function registerTiles() {

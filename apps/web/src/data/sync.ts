@@ -68,4 +68,4 @@ export async function importAll(f: Blob): Promise<number> {
   await reload();
   return ok.length;
 }
-export async function wipeDevice() { await db.wipe(); for (const k of [TOKEN, CURSOR, 'seen.account']) await platform.kv.remove(k); location.replace('/'); }
+export async function wipeDevice() { await db.wipe(); for (const k of [TOKEN, CURSOR, 'seen.account']) await platform.kv.remove(k); import.meta.env.VITE_TRIAL === '1' ? location.reload() : location.replace('/'); }

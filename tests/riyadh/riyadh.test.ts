@@ -1,9 +1,13 @@
 /** Real data, real engine (npm run dev, or engine/run.sh ksa, must be serving :8989). Kept apart from the synthetic suite. */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { localEngine } from '../../packages/core/src/local/index.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { circle, DEFAULT_PARAMS, GraphHopperEngine, lineHitsPolygon, meters, planReturn, planRoute, vehiclePreset, type DrivingProfile, type Exclusion, type LngLat, type PlanRequest, type Route } from '../../packages/core/src/index.ts';
 
-const engine = new GraphHopperEngine(process.env.SEEN_KSA_ENGINE ?? 'http://127.0.0.1:8989');
+/** SEEN_LOCAL=1 runs the same checks on the on-device engine of the trial build. */
+const LOCAL = process.env.SEEN_LOCAL === '1', bin = LOCAL ? readFileSync('data/local/roads.bin') : null;
+const engine = bin ? localEngine(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length) as ArrayBuffer, readFileSync('data/local/places.tsv', 'utf8'), readFileSync('data/local/nodes.tsv', 'utf8')) : new GraphHopperEngine(process.env.SEEN_KSA_ENGINE ?? 'http://127.0.0.1:8989');
 const P: Record<string, LngLat> = { diriyah: [46.5734, 24.7336], olaya: [46.6753, 24.7136], airport: [46.7018, 24.9578], laban: [46.5562, 24.6349], ksu: [46.6194, 24.7236], malaz: [46.7360, 24.6640], north: [46.7075, 24.7300], south: [46.7235, 24.7000], shifa: [46.6980, 24.5600] };
 const TUNNEL = [245588756, 245588758, 245588759, 245588761, 1327857878, 1340483169, 1340483171, 1340483172, 1340483173]; // نفق أبي بكر الصديق
 const prof = (x: Partial<DrivingProfile> = {}): DrivingProfile => ({ id: 't', name: { ar: '', en: '' }, goal: 'fastest', levels: {}, params: DEFAULT_PARAMS, unknown: 'allow', budget: { kind: 'none' }, ...x });
@@ -12,7 +16,7 @@ type Raw = Record<string, { tags: Record<string, string>; line: LngLat[] }>;
 const raw = (ways: number[]): Raw => { const r = spawnSync('python3', ['tests/riyadh/osm.py', 'data/ksa/roads.osm.pbf'], { input: JSON.stringify(ways), encoding: 'utf8', maxBuffer: 1e9 }); if (r.status) throw new Error(r.stderr); return JSON.parse(r.stdout) as Raw; };
 const isBridge = (t: Record<string, string>) => !!t.bridge && t.bridge !== 'no', isTunnel = (t: Record<string, string>) => !!t.tunnel && !['no', 'culvert'].includes(t.tunnel);
 
-beforeAll(async () => { const m = await engine.meta(); expect(m.dataset).toContain('Saudi Arabia'); });
+beforeAll(async () => { const m = await engine.meta(); expect(m.dataset).toContain(LOCAL ? 'OpenStreetMap' : 'Saudi Arabia'); });
 
 describe('Riyadh: known structures', () => {
   it('Abu Bakr Al-Siddiq tunnel is used normally and never when tunnels are forbidden', async () => {
@@ -76,7 +80,7 @@ describe('Riyadh: budget, one-way, vehicle, unknowns', () => {
   it('return trip follows the outbound road where legal', async () => {
     const { r } = await go(P.diriyah!, P.olaya!), back = await planReturn(engine, { stops: [{ point: P.diriyah! }, { point: P.olaya! }], profile: prof(), lang: 'ar' }, r!.points); expect(back.result.status).toBe('ok'); expect(back.sameRoadShare).toBeGreaterThan(0.5);
   });
-  it('long trip Riyadh to Abha: answers quickly and reports the longest gap without fuel', async () => {
+  it.skipIf(LOCAL)('long trip Riyadh to Abha: answers quickly and reports the longest gap without fuel', async () => {
     const t = Date.now(), { r } = await go(P.olaya!, [42.5053, 18.2164], { vehicle: { id: 'v', name: 'v', ...vehiclePreset('suv') } }); expect(Date.now() - t).toBeLessThan(15000);
     expect(r!.distance).toBeGreaterThan(800000); expect(r!.analysis.metrics.longestFuelGapKm.value).toBeGreaterThan(0); expect(r!.analysis.metrics.ascendM.value).toBeGreaterThan(500); console.log('riyadh-abha', Math.round(r!.distance / 1000), 'km', Math.round(r!.timeMs / 60000), 'min', Date.now() - t, 'ms');
   });

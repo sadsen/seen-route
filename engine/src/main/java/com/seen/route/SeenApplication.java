@@ -33,6 +33,22 @@ public class SeenApplication extends Application<GraphHopperServerConfiguration>
                 hopper.importAndClose();
             }
         });
+        bootstrap.addCommand(export());
+    }
+
+    /** export: SEEN_EXPORT_BBOX=minLon,minLat,maxLon,maxLat SEEN_EXPORT_OUT=file engine/run.sh ksa export */
+    private static ConfiguredCommand<GraphHopperServerConfiguration> export() {
+        return new ConfiguredCommand<>("export", "Writes a region for the on-device engine") {
+            @Override
+            protected void run(Bootstrap<GraphHopperServerConfiguration> b, Namespace ns, GraphHopperServerConfiguration cfg) throws Exception {
+                double[] x = java.util.Arrays.stream(System.getenv("SEEN_EXPORT_BBOX").split(",")).mapToDouble(Double::parseDouble).toArray();
+                GraphHopper hopper = new GraphHopperManaged(cfg.getGraphHopperConfiguration()).getGraphHopper();
+                hopper.setImportRegistry(new SeenImportRegistry(new PlaceIndex(null, null)));
+                hopper.importOrLoad();
+                RegionExport.write(hopper, new com.graphhopper.util.shapes.BBox(x[0], x[2], x[1], x[3]), java.nio.file.Path.of(System.getenv("SEEN_EXPORT_OUT")));
+                hopper.close();
+            }
+        };
     }
 
     private static PlaceIndex places(GraphHopperConfig gh) {

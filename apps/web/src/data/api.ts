@@ -1,5 +1,6 @@
 import type { DrivingProfile, EngineMeta, LngLat, ParsedCommand, Place, PlanRequest, PlanResult, PrefId, Text } from '@seen/core';
 import { platform } from '../platform/index.ts';
+import { TRIAL } from '../trial/flag.ts';
 
 export interface MapSource { id: string; name: Text; kind: 'vector' | 'satellite' | 'terrain'; type: 'pmtiles' | 'raster' | 'style' | 'dem'; url: string; attribution: string; license: string; offline: boolean; maxzoom: number }
 export interface AppConfig {
@@ -18,6 +19,7 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
   const key = method === 'GET' ? path : '';
   if (key && flying.has(key)) return flying.get(key) as Promise<T>; // identical simultaneous reads share one request
   const p = (async () => {
+    if (TRIAL) { const x = await (await import('../trial/none.ts')).localApi(method, path, body); signal?.throwIfAborted(); if (!x.ok) throw new ApiError(x.status ?? 500, x.code ?? 'internal', x.message ?? ''); return x.value as T; }
     let r: Response;
     try {
       r = await fetch(platform.apiBase + path, { method, signal, credentials: platform.apiBase ? 'omit' : 'same-origin', headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });

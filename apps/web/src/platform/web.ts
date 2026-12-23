@@ -7,6 +7,8 @@ const relock = async () => { if (wantLock && document.visibilityState === 'visib
 type Rec = { lang: string; interimResults: boolean; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onerror: (e: { error: string }) => void; onend: () => void; start(): void };
 const Recognition = (globalThis as Record<string, unknown>).SpeechRecognition ?? (globalThis as Record<string, unknown>).webkitSpeechRecognition;
 
+const memory = new Map<string, string>(); // storage is blocked in some frames and private windows: values then last until the page closes
+
 export const web: Platform = {
   kind: 'web', apiBase: '',
   geo: {
@@ -18,7 +20,7 @@ export const web: Platform = {
       return () => navigator.geolocation.clearWatch(id);
     },
   },
-  kv: { get: async (k) => localStorage.getItem(k), set: async (k, v) => localStorage.setItem(k, v), remove: async (k) => localStorage.removeItem(k) },
+  kv: { get: async (k) => { try { return localStorage.getItem(k); } catch { return memory.get(k) ?? null; } }, set: async (k, v) => { try { localStorage.setItem(k, v); } catch { memory.set(k, v); } }, remove: async (k) => { try { localStorage.removeItem(k); } catch { memory.delete(k); } } },
   speech: {
     async available(lang) {
       if (!('speechSynthesis' in window)) return false;
@@ -37,7 +39,7 @@ export const web: Platform = {
     stop() { if ('speechSynthesis' in window) speechSynthesis.cancel(); },
   },
   listen: {
-    supported: !!Recognition,
+    supported: !!Recognition && import.meta.env.VITE_TRIAL !== '1',
     start: (lang) => new Promise((ok, no) => { const r = new (Recognition as new () => Rec)(); r.lang = lang; r.interimResults = false; let text = ''; r.onresult = (e) => { text = e.results[0]![0].transcript; }; r.onerror = (e) => no(new Error(e.error)); r.onend = () => ok(text); r.start(); }),
   },
   async share(d) {
@@ -49,7 +51,7 @@ export const web: Platform = {
     request: async () => 'Notification' in window && (await Notification.requestPermission()) === 'granted',
     async show(title, body) { if ('Notification' in window && Notification.permission === 'granted') { const r = await navigator.serviceWorker?.getRegistration(); if (r) await r.showNotification(title, { body, icon: '/icons/icon-192.png' }); } },
   },
-  async keepAwake(on) { wantLock = on; if (on) await relock(); else { await lock?.release().catch(() => {}); lock = null; } },
+  async keepAwake(on) { if (import.meta.env.VITE_TRIAL === '1') return; wantLock = on; if (on) await relock(); else { await lock?.release().catch(() => {}); lock = null; } },
   onResume(cb) { const h = () => { void relock(); cb(document.visibilityState === 'visible'); }; document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); },
   onLink(cb) { const h = () => { if (location.hash.length > 2) cb(location.href); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); },
   onBack(cb) { const h = () => { if (cb()) history.pushState(null, ''); }; addEventListener('popstate', h); return () => removeEventListener('popstate', h); },

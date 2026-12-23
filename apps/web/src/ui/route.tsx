@@ -1,3 +1,4 @@
+import { TRIAL } from '../trial/flag.ts';
 import { ArrowDownUp, ArrowDown, ArrowUp, BookmarkPlus, Download, ListOrdered, Lock, LockOpen, MapPinned, Navigation, Play, Plus, RotateCcw, Share2, Table2, Trash2, Undo2, SlidersHorizontal, Fuel, Undo } from 'lucide-react';
 import { useState } from 'react';
 import { PREF, toGpx, type FeatureType, type Metric, type Relaxation, type Route } from '@seen/core';
@@ -55,7 +56,7 @@ export function RoutePanel() {
           {stops.length === 2 && <button className="btn" onClick={() => setStops([...stops].reverse())}><ArrowDownUp size={18} />{tx('اعكس', 'Swap')}</button>}
           {stops.filter((x) => !x.via).length > 3 && <button className="btn" disabled={busy} onClick={() => void optimize()}><ListOrdered size={18} />{tx('رتّب المحطات', 'Order stops')}</button>}
         </div>}
-        {adding && <div style={{ marginTop: 12 }}><SearchBox autoFocus onPick={(p) => { setAdding(false); addStop(p, stops.length < 2 ? 'end' : 'via'); }} />{!stops.length && <button className="btn wide" onClick={() => void myLocation().then((p) => { if (p) { setAdding(false); addStop({ point: p, name: tx('موقعي', 'My location') }, 'start'); } })}>{tx('استخدم موقعي', 'Use my location')}</button>}</div>}
+        {adding && <div style={{ marginTop: 12 }}><SearchBox autoFocus onPick={(p) => { setAdding(false); addStop(p, stops.length < 2 ? 'end' : 'via'); }} />{!TRIAL && !stops.length && <button className="btn wide" onClick={() => void myLocation().then((p) => { if (p) { setAdding(false); addStop({ point: p, name: tx('موقعي', 'My location') }, 'start'); } })}>{tx('استخدم موقعي', 'Use my location')}</button>}</div>}
         {loop && <button className="btn wide" style={{ marginTop: 8 }} onClick={() => { set({ loop: { ...loop, seed: loop.seed + 100 } }); void replan(true); }}><RotateCcw size={18} />{tx('اقترح جولة أخرى', 'Suggest another loop')}</button>}
       </div>
 
@@ -72,18 +73,18 @@ export function RoutePanel() {
         </button>)}
       </div>}
       {r && <>
-        <div className="btns"><button className="btn main" onClick={() => startNav(false)}><Navigation size={18} />{tx('ابدأ الملاحة', 'Start navigation')}</button><button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
+        <div className="btns">{TRIAL ? <button className="btn main" onClick={() => startNav(true)}><Navigation size={18} />{tx('محاكاة الملاحة', 'Simulate navigation')}</button> : <button className="btn main" onClick={() => startNav(false)}><Navigation size={18} />{tx('ابدأ الملاحة', 'Start navigation')}</button>}<button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
         {r.role === 'fastest' && <div className="msg warn">{tx('هذا المسار للمقارنة ولا يراعي تفضيلاتك أو استبعاداتك.', 'This one is for comparison. It ignores your preferences and exclusions.')}</div>}
         <Departure />
         <div className="btns">
           <button className="btn" aria-pressed={s.locked} onClick={() => { set({ locked: !s.locked }); void persistSession(); }}>{s.locked ? <Lock size={18} /> : <LockOpen size={18} />}{s.locked ? tx('مقفل', 'Locked') : tx('اقفل المسار', 'Lock route')}</button>
           {!loop && <button className="btn" disabled={busy} onClick={() => void back()}><Undo size={18} />{tx('العودة بالطريق نفسه', 'Return same way')}</button>}
           <button className="btn" onClick={saveRoute}><BookmarkPlus size={18} />{tx('احفظ', 'Save')}</button>
-          <button className="btn" onClick={() => void shareTrip()}><Share2 size={18} />{tx('شارك', 'Share')}</button>
+          {!TRIAL && <button className="btn" onClick={() => void shareTrip()}><Share2 size={18} />{tx('شارك', 'Share')}</button>}
           <button className="btn" onClick={() => openPanel('along')}><Fuel size={18} />{tx('خدمات الطريق', 'Services')}</button>
           <button className="btn" onClick={() => openPanel('entrance')}><MapPinned size={18} />{tx('تفاصيل الوصول', 'Arrival')}</button>
-          <button className="btn" onClick={gpx}><Download size={18} />GPX</button>
-          <button className="btn" onClick={() => startNav(true)}><Play size={18} />{tx('محاكاة', 'Simulate')}</button>
+          {!TRIAL && <button className="btn" onClick={gpx}><Download size={18} />GPX</button>}
+          {!TRIAL && <button className="btn" onClick={() => startNav(true)}><Play size={18} />{tx('محاكاة', 'Simulate')}</button>}
         </div>
         <small>{tx('لتغيير المسار اسحب الخط على الخريطة.', 'Drag the line on the map to reshape the route.')}</small>
       </>}

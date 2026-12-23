@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AttributionControl, GeoJSONSource, Map as GLMap, Marker, ScaleControl, setWorkerUrl, type MapMouseEvent, type MapTouchEvent } from 'maplibre-gl';
+import { TRIAL } from '../trial/flag.ts';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { bboxOf, circle, cumulative, meters, project, type LngLat, type Route } from '@seen/core';
@@ -9,7 +10,7 @@ import { activeRoute, get, persistSession, set, tx, useStore } from '../data/sto
 import { buildStyle } from './style.ts';
 import { registerTiles, setArchive } from './tiles.ts';
 
-setWorkerUrl(workerUrl);
+if (!TRIAL) setWorkerUrl(workerUrl);
 registerTiles();
 export let map: GLMap | null = null;
 type FC = GeoJSON.FeatureCollection;

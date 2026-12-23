@@ -1,6 +1,7 @@
 import { activeExclusions, circle, buffer, expired, meters, parseLink, project, cumulative, shareRoute, sharePlace, type DrivingProfile, type LngLat, type ParsedCommand, type PlanRequest, type PrefId, type Level, type Route, type Stop, type Trip } from '@seen/core';
 import { platform } from '../platform/index.ts';
 import * as api from './api.ts';
+import { TRIAL } from '../trial/flag.ts';
 import { activeRoute, activeVehicle, get, persistSession, profiles, save, set, toast, tx, uid, type PointPick } from './store.ts';
 
 export const errText = (e: unknown): string => {
@@ -8,7 +9,7 @@ export const errText = (e: unknown): string => {
   const m: Record<string, [string, string]> = {
     offline: ['لا يوجد اتصال. حساب مسار جديد يحتاج إلى الإنترنت، ومساراتك المحفوظة متاحة.', 'You are offline. New routes need a connection; saved routes still work.'],
     unavailable: ['محرك المسارات لا يستجيب الآن. جرّب بعد قليل.', 'The routing engine is not responding. Try again shortly.'],
-    out_of_bounds: ['إحدى النقاط خارج منطقة التغطية (المملكة العربية السعودية).', 'A stop is outside the covered area (Saudi Arabia).'],
+    out_of_bounds: TRIAL ? ['نسخة التجربة تغطي الرياض فقط، وإحدى النقاط خارجها.', 'This trial covers Riyadh only, and a stop is outside it.'] : ['إحدى النقاط خارج منطقة التغطية (المملكة العربية السعودية).', 'A stop is outside the covered area (Saudi Arabia).'],
     point_not_found: ['لا يوجد طريق مسموح للمركبات قرب إحدى النقاط ضمن قيودك.', 'No permitted road near one of the stops under your constraints.'],
     rate_limited: ['طلبات كثيرة خلال وقت قصير. انتظر دقيقة.', 'Too many requests. Wait a minute.'], daily_quota: ['انتهى حد الاستخدام اليومي للخادم.', 'The server reached its daily limit.'],
     too_complex: ['الحساب أطول من الحد المسموح. خفف القيود أو قصّر الرحلة.', 'The calculation exceeded its limit. Loosen constraints or shorten the trip.'], bad_credentials: ['البريد أو كلمة المرور غير صحيحة.', 'Wrong email or password.'], email_taken: ['البريد مسجل مسبقًا.', 'This email is already registered.'],
@@ -48,6 +49,7 @@ export function setStops(stops: Stop[], opts: { undoable?: boolean } = {}) { if 
 export function undo() { const u = get().undo.at(-1); if (!u) return; set((s) => ({ undo: s.undo.slice(0, -1), stops: u.stops, draft: u.draft, locked: false })); void persistSession(true); void replan(true); }
 
 export async function myLocation(): Promise<LngLat | null> {
+  if (TRIAL) { toast(tx('موقعك المباشر غير متاح في نسخة التجربة. اختر نقطة البداية بالبحث أو من الخريطة.', 'Live location is not available in this trial. Pick a start by searching or on the map.')); return null; }
   try { const f = await platform.geo.current(); set({ me: f }); return f.point; }
   catch { toast(tx('تعذر تحديد موقعك. اسمح بالوصول للموقع أو اختر نقطة البداية من الخريطة.', 'Could not get your location. Allow access or pick a start on the map.'), 'bad'); return null; }
 }
@@ -127,7 +129,7 @@ export async function applyCommand(c: ParsedCommand): Promise<string | null> {
   let dest: PointPick | null = null;
   if (c.destination?.kind === 'saved') { const key = c.destination.key, p = s.items.place.find((x) => x.tag === key); if (!p) return key === 'home' ? tx('لم تحفظ موقع البيت بعد. ابحث عنه أو اضغط مطولًا عليه في الخريطة ثم احفظه «البيت».', 'Home is not saved yet. Find it or long-press it on the map, then save it as Home.') : tx('لم تحفظ موقع العمل بعد.', 'Work is not saved yet.'); dest = p; }
   if (c.destination?.kind === 'search') { const r = await api.search(c.destination.query, s.me?.point ?? s.view.center); if (!r[0]) return tx(`لم أجد «${c.destination.query}» في بيانات الخريطة.`, `“${c.destination.query}” is not in the map data.`); dest = { point: [r[0].lon, r[0].lat], name: r[0].name }; }
-  if (c.roundTrip) { const me = s.me?.point ?? (await myLocation()); if (!me && !s.stops[0]) return tx('حدد نقطة البداية أولًا.', 'Set a starting point first.'); set({ loop: { ...c.roundTrip, seed: 1 }, stops: [s.stops[0] ?? { point: me!, name: tx('موقعي', 'My location') }], panel: 'route', sheet: 'half' }); void replan(true); return null; }
+  if (c.roundTrip) { const me = s.me?.point ?? (TRIAL && s.stops[0] ? null : await myLocation()); if (!me && !s.stops[0]) return tx('حدد نقطة البداية أولًا.', 'Set a starting point first.'); set({ loop: { ...c.roundTrip, seed: 1 }, stops: [s.stops[0] ?? { point: me!, name: tx('موقعي', 'My location') }], panel: 'route', sheet: 'half' }); void replan(true); return null; }
   if (dest) { await goTo(dest, c.side ? { side: c.side } : {}); return null; }
   if (c.side && s.stops.length > 1) { const l = [...s.stops]; l[l.length - 1] = { ...l.at(-1)!, side: c.side }; setStops(l); set({ panel: 'route' }); return null; }
   if (s.stops.length > 1) { set({ panel: 'route', sheet: 'half' }); void replan(true); return null; }

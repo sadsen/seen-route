@@ -22,6 +22,9 @@
     "engine:build": "cd engine && mvn -q -s settings.xml package",
     "engine:test-network": "sh scripts/test-engine.sh",
     "data:ksa": "sh scripts/data/build-ksa.sh",
+    "data:trial": "sh scripts/data/trial-region.sh",
+    "test:trial": "playwright test -c playwright.trial.config.ts",
+    "trial": "cd apps/web && vite build -c vite.trial.config.ts",
     "data:tiles": "sh scripts/data/build-tiles.sh",
     "data:coverage": "python3 scripts/data/coverage.py data/ksa/region.osm.pbf data/ksa/roads.osm.pbf"
   },

@@ -12,3 +12,4 @@ playwright-report/
 apps/web/public/tiles/
 /tools/
 /test-report/
+dist-trial/
