@@ -1,0 +1,17 @@
+# The only public door to the engine host. No access log: search queries and coordinates are personal data.
+access_log off;
+error_log /dev/stderr crit;
+server_tokens off;
+map $http_authorization $seen_ok { default 0; "Bearer ${ENGINE_TOKEN}" 1; }
+server {
+  listen 8080;
+  client_max_body_size 2m;
+  location = /healthz { return 200 "ok"; }
+  location /tiles/ { alias /data/tiles/; types { application/octet-stream pmtiles; } add_header Cache-Control "public, max-age=86400"; }
+  location / {
+    if ($seen_ok = 0) { return 401; }
+    proxy_pass http://engine:8989;
+    proxy_read_timeout 60s;
+    proxy_set_header Authorization "";
+  }
+}

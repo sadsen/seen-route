@@ -1,0 +1,30 @@
+# Engine host. From the repository root:
+#   npm run engine:build && npm run data:ksa && npm run data:tiles
+#   sudo chown -R 10001 data/ksa/graph-cache
+#   docker compose -f deploy/compose.yml --env-file .env up -d --build
+name: seen-route
+services:
+  engine:
+    build: { context: .., dockerfile: deploy/engine.Dockerfile }
+    restart: unless-stopped
+    volumes: [ "${SEEN_DATA:-../data}/ksa:/app/data/ksa" ]   # graph-cache must be writable by uid 10001 (GraphHopper keeps a lock file there)
+    environment: { SEEN_JAVA_OPTS: "${SEEN_JAVA_OPTS:--Xmx5g}" }
+    networks: [ inner ]
+  gate:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    depends_on: { engine: { condition: service_healthy } }
+    environment: { ENGINE_TOKEN: "${ENGINE_TOKEN:?set ENGINE_TOKEN in .env}" }
+    volumes: [ "./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro", "../data/tiles:/data/tiles:ro" ]
+    ports: [ "127.0.0.1:${GATE_PORT:-8080}:8080" ]
+    networks: [ inner, outer ]
+  # Optional free Cloudflare Tunnel: publishes the gate over TLS without opening a port.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [ tunnel ]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" }
+    depends_on: [ gate ]
+    networks: [ outer ]
+networks: { inner: { internal: true }, outer: {} }
