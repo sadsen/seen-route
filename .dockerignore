@@ -1,0 +1,6 @@
+*
+!engine/target/seen-route-engine.jar
+!engine/target/lib
+!engine/config
+!engine/custom_models
+!engine/run.sh

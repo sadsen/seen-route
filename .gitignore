@@ -1,0 +1,14 @@
+node_modules/
+dist/
+target/
+/data/
+.wrangler/
+.dev.vars
+.env
+*.log
+/test-results/
+playwright-report/
+.DS_Store
+apps/web/public/tiles/
+/tools/
+/test-report/
