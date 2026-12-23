@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — 2026-12-23
+
+- The start is the real position. If location was allowed before, it is read once on opening; otherwise an "Allow location" button asks for it, and a refusal explains how to turn it back on. Nothing is read before permission and positions are not stored.
+- Trip details follow the selected route: time, distance, arrival, average speed, estimated use, signals, turns, roundabouts, bridges and tunnels.
+- The selected route is blue. All other routes stay on the map in a dark grey with their time and distance, and pressing a line, its label or its card selects it.
+
 ## 1.1.0 — 2026-12-23
 
 - From / to box like common map apps: the start defaults to the current location, both ends can be typed, chosen on the map or swapped.

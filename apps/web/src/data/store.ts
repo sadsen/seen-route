@@ -30,7 +30,7 @@ export interface State {
   ready: boolean; online: boolean; config: AppConfig | null; settings: Settings; draft: DrivingProfile; draftDirty: boolean;
   items: { [K in Kind]: Collections[K][] };
   panel: Panel; sheet: 'peek' | 'half' | 'full'; picked: PointPick | null; toast: { text: string; tone: 'info' | 'bad'; action?: { label: string; run: () => void } } | null;
-  stops: Stop[]; needStart: boolean; locating: boolean; pickFor: Slot | null; departAt: string | null; planning: boolean; plan: PlanResult | null; planError: string | null; routeId: string | null; locked: boolean; stale: boolean; highlight: FeatureType | null;
+  stops: Stop[]; needStart: boolean; locating: boolean; geo: 'unknown' | 'prompt' | 'granted' | 'denied' | 'failed' | 'boxed'; pickFor: Slot | null; departAt: string | null; planning: boolean; plan: PlanResult | null; planError: string | null; routeId: string | null; locked: boolean; stale: boolean; highlight: FeatureType | null;
   undo: { stops: Stop[]; draft: DrivingProfile }[]; loop: { minutes?: number; km?: number; heading?: number; seed: number } | null;
   along: import('@seen/core').Place[]; draw: { mode: 'polygon' | 'circle'; points: LngLat[]; radius: number } | null;
   nav: { simulate: boolean; startedAt: number } | null; me: import('@seen/core').Fix | null; user: { id: string; email: string; name: string; role: string } | null; view: { center: LngLat; zoom: number };
@@ -40,7 +40,7 @@ const emptyItems = (): State['items'] => ({ place: [], route: [], profile: [], v
 export const RIYADH: LngLat = [46.6753, 24.7136];
 let state: State = {
   ready: false, online: navigator.onLine, config: null, settings: DEFAULT_SETTINGS, draft: DEFAULT_PROFILES[0]!, draftDirty: false, items: emptyItems(), panel: 'home', sheet: 'half', picked: null, toast: null,
-  stops: [], needStart: false, locating: false, pickFor: null, departAt: null, planning: false, plan: null, planError: null, routeId: null, locked: false, stale: false, highlight: null, undo: [], loop: null, along: [], draw: null, nav: null, me: null, user: null, view: { center: RIYADH, zoom: 11 },
+  stops: [], needStart: false, locating: false, geo: 'unknown', pickFor: null, departAt: null, planning: false, plan: null, planError: null, routeId: null, locked: false, stale: false, highlight: null, undo: [], loop: null, along: [], draw: null, nav: null, me: null, user: null, view: { center: RIYADH, zoom: 11 },
 };
 const subs = new Set<() => void>();
 export const get = () => state;

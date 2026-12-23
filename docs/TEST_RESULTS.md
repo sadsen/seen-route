@@ -4,7 +4,7 @@
 
 ## الملخص التنفيذي
 
-آخر تشغيل كامل في 2026-12-23: نجح 187، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
+آخر تشغيل كامل في 2026-12-23: نجح 191، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
 
 | المجموعة | نجح | فشل | متجاوز |
 |---|---|---|---|
@@ -12,7 +12,7 @@
 | المحرك على شبكة اصطناعية | 27 | 0 | 0 |
 | الواجهة البرمجية | 16 | 0 | 0 |
 | الرياض ببيانات حقيقية | 28 | 0 | 0 |
-| المتصفح (جوال وسطح مكتب) | 71 | 0 | 3 |
+| المتصفح (جوال وسطح مكتب) | 75 | 0 | 3 |
 
 المتجاوز مقصود: اختبارا الحساب والإدارة يكفيهما سطح المكتب، ولسحب المسار اختبار بالفأرة على سطح المكتب وآخر باللمس على الجوال.
 
@@ -20,8 +20,8 @@
 
 | الواجهة | ظهور التطبيق | اكتمال الخريطة | فتح رابط حتى ظهور المسار |
 |---|---|---|---|
-| جوال | 733 مللي ثانية | 2924 مللي ثانية | 2240 مللي ثانية |
-| سطح مكتب | 568 مللي ثانية | 2155 مللي ثانية | 812 مللي ثانية |
+| جوال | 469 مللي ثانية | 1647 مللي ثانية | 927 مللي ثانية |
+| سطح مكتب | 443 مللي ثانية | 1641 مللي ثانية | 646 مللي ثانية |
 
 ## فحوص أُجريت يدويًا
 
@@ -177,6 +177,8 @@
 - ✓ mobile: switches to English and left to right, and keeps it after a reload
 - ✓ mobile: searches a real place, routes to it from the current location
 - ✓ mobile: from / to box: current location by default, both ends editable, swap, stop, choose on map
+- ✓ mobile: trip details follow the selected route; every route is on the map and can be chosen by its label or its line
+- ✓ mobile: the start is the real position: used at once when allowed before, otherwise offered, and a refusal is explained
 - ✓ mobile: without permission for the location, the start is asked for and nothing is guessed
 - ✓ mobile: avoiding bridges selects the Wadi Hanifa road and explains its small bridge
 - ✓ mobile: forbidding bridges and tunnels changes the real route and survives a reload
@@ -206,6 +208,8 @@
 - ✓ desktop: switches to English and left to right, and keeps it after a reload
 - ✓ desktop: searches a real place, routes to it from the current location
 - ✓ desktop: from / to box: current location by default, both ends editable, swap, stop, choose on map
+- ✓ desktop: trip details follow the selected route; every route is on the map and can be chosen by its label or its line
+- ✓ desktop: the start is the real position: used at once when allowed before, otherwise offered, and a refusal is explained
 - ✓ desktop: without permission for the location, the start is asked for and nothing is guessed
 - ✓ desktop: avoiding bridges selects the Wadi Hanifa road and explains its small bridge
 - ✓ desktop: forbidding bridges and tunnels changes the real route and survives a reload

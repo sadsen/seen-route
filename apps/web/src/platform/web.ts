@@ -1,3 +1,4 @@
+import { BOXED } from '../trial/flag.ts';
 import type { Fix, Platform } from './types.ts';
 
 const toFix = (p: GeolocationPosition): Fix => ({ point: [p.coords.longitude, p.coords.latitude], accuracyM: p.coords.accuracy, speedMs: p.coords.speed, heading: Number.isNaN(p.coords.heading) ? null : p.coords.heading, time: p.timestamp });
@@ -51,7 +52,7 @@ export const web: Platform = {
     request: async () => 'Notification' in window && (await Notification.requestPermission()) === 'granted',
     async show(title, body) { if ('Notification' in window && Notification.permission === 'granted') { const r = await navigator.serviceWorker?.getRegistration(); if (r) await r.showNotification(title, { body, icon: '/icons/icon-192.png' }); } },
   },
-  async keepAwake(on) { if (import.meta.env.VITE_TRIAL === '1') return; wantLock = on; if (on) await relock(); else { await lock?.release().catch(() => {}); lock = null; } },
+  async keepAwake(on) { if (BOXED) return; wantLock = on; if (on) await relock(); else { await lock?.release().catch(() => {}); lock = null; } },
   onResume(cb) { const h = () => { void relock(); cb(document.visibilityState === 'visible'); }; document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); },
   onLink(cb) { const h = () => { if (location.hash.length > 2) cb(location.href); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); },
   onBack(cb) { const h = () => { if (cb()) history.pushState(null, ''); }; addEventListener('popstate', h); return () => removeEventListener('popstate', h); },

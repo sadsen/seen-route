@@ -1,10 +1,11 @@
 import { createRoot } from 'react-dom/client';
 import { getConfig } from './data/api.ts';
-import { dropExpired, openLink, replan } from './data/actions.ts';
+import { dropExpired, initLocation, openLink, replan } from './data/actions.ts';
 import { get, persistSession, profiles, reload, set, useStore, type Panel } from './data/store.ts';
 import { restoreSession, startAutoSync } from './data/sync.ts';
 import { initPlatform, platform } from './platform/index.ts';
 import { App } from './ui/App.tsx';
+import { fly } from './map/MapView.tsx';
 import { startTrial } from './trial/none.ts';
 import { TRIAL } from './trial/flag.ts';
 import './styles.css';
@@ -19,7 +20,7 @@ async function start() {
   }
   await reload().catch(() => set({ ready: true })); // private windows without IndexedDB still work, just without saving
   createRoot(document.getElementById('root')!).render(<Root />);
-  dropExpired();
+  dropExpired(); void initLocation().then(() => { const s = get(); if (s.me && !s.stops.length && !s.nav) fly(s.me.point, 13); });
   const config = async () => { try { set({ config: await getConfig() }); if (!get().draftDirty) { const p = profiles(get()).find((x) => x.id === get().draft.id); if (p) set({ draft: structuredClone(p) }); } } catch { /* offline or server down: defaults stay in place */ } };
   await Promise.all([config(), restoreSession()]);
   startAutoSync(); addEventListener('online', () => { if (!get().config) void config(); });

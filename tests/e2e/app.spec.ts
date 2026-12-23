@@ -50,9 +50,26 @@ test('from / to box: current location by default, both ends editable, swap, stop
   await page.getByRole('button', { name: 'أضف محطة' }).click(); q = ends(); await page.getByRole('textbox', { name: 'بحث عن محطة' }).fill('24.7236, 46.6194'); await page.locator('.row', { hasText: 'إحداثيات' }).click(); expect((await q)[1]).toEqual([46.6194, 24.7236]); await expect(page.locator('.stops li')).toHaveCount(3);
   await to.locator('.name').click(); await to.getByRole('button', { name: 'اختر من الخريطة' }).click(); await expect(page.getByText('اضغط على الخريطة عند الوجهة')).toBeVisible(); await still(page); q = ends(); await page.locator('.map').click({ position: { x: 150, y: 260 } }); const got = await q; expect(got).toHaveLength(3); expect(got[2]).not.toEqual([46.6753, 24.7136]);
 });
+test('trip details follow the selected route; every route is on the map and can be chosen by its label or its line', async ({ page }) => {
+  await start(page); await tab(page, 'التفضيلات').click(); await level(page, 'bridges', 'يفضل تجنبه').click(); await level(page, 'tunnels', 'يفضل تجنبه').click(); await page.waitForTimeout(500);
+  await page.goto('about:blank'); await start(page, link([[46.502831, 24.647625, 'المهدية'], [46.571768, 24.748303, 'الدرعية']])); const cards = page.locator('.alt'), tags = page.locator('.route-tag'), trip = page.getByTestId('trip'); await expect(cards.first()).toBeVisible({ timeout: 25000 });
+  const n = await cards.count(); expect(n).toBeGreaterThan(2); await expect(tags).toHaveCount(n); for (const t of ['الوقت المتوقع', 'المسافة', 'الوصول', 'متوسط السرعة', 'الاستهلاك التقديري']) await expect(trip).toContainText(t); await expect(trip).toContainText(await cards.first().locator('.time').innerText());
+  await still(page); const at = await tags.evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })); // no label hides more than a third of another
+  for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) expect(Math.max(0, Math.min(a[2]!, b[2]!) - Math.max(a[0]!, b[0]!)) * Math.max(0, Math.min(a[3]!, b[3]!) - Math.max(a[1]!, b[1]!)) / ((a[2]! - a[0]!) * (a[3]! - a[1]!))).toBeLessThan(0.34);
+  const time = await tags.nth(1).locator('b').innerText(); await tags.nth(1).click(); await expect(cards.nth(1)).toHaveAttribute('aria-checked', 'true'); await expect(trip).toContainText(time); await expect(page.locator('.route-tag.on')).toHaveCount(1); await expect(cards.nth(1)).toBeInViewport();
+  const look = await page.evaluate(() => { const m = (window as any).__map; return [m.queryRenderedFeatures({ layers: ['route'] })[0].properties.color, new Set(m.queryRenderedFeatures({ layers: ['alts'] }).map((f: any) => f.properties.id)).size]; }); expect(look).toEqual(['#1a73e8', n - 1]);
+  const spot = await page.evaluate(() => { // a visible place where only a dimmed line runs, away from labels
+    const m = (window as any).__map, c = m.getContainer().getBoundingClientRect(); for (let y = 100; y < c.height - 20; y += 6) for (let x = 90; x < c.width - 20; x += 6) { if (document.elementFromPoint(x + c.left, y + c.top) !== m.getCanvas()) continue; const f = m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['route', 'alts-hit', 'pts'] }), at = m.queryRenderedFeatures([x, y], { layers: ['alts'] }); if (at.length && f.every((q: any) => q.layer.id === 'alts-hit')) return { x: x + c.left, y: y + c.top }; } return null; });
+  expect(spot).not.toBeNull(); await page.mouse.click(spot!.x, spot!.y); await expect(cards.nth(1)).toHaveAttribute('aria-checked', 'false'); expect(await page.locator('.alt[aria-checked=true] .time').innerText()).not.toBe(time);
+});
+test('the start is the real position: used at once when allowed before, otherwise offered, and a refusal is explained', async ({ page, context }) => {
+  await start(page); const from = page.locator('.stops .from'); await expect(from).toContainText('موقعي الحالي'); await from.getByRole('button', { name: /اسمح بالموقع|أعد المحاولة/ }).click(); await expect(page.getByTestId('geo')).toBeVisible();
+  await context.grantPermissions(['geolocation']); await from.getByRole('button', { name: 'أعد المحاولة' }).click(); await expect(from).toContainText('بدقة'); await expect(page.locator('.me-pin')).toBeVisible(); await expect(page.getByTestId('geo')).toHaveCount(0);
+  await page.reload(); await expect(from).toContainText('بدقة', { timeout: 15000 });
+});
 test('without permission for the location, the start is asked for and nothing is guessed', async ({ page }) => {
   await start(page); await page.getByRole('textbox', { name: 'بحث عن وجهة' }).fill(OLAYA); await page.locator('.row', { hasText: 'إحداثيات' }).click();
-  await expect(page.getByText('بقيت نقطة الانطلاق')).toBeVisible({ timeout: 20000 }); await page.getByRole('textbox', { name: 'بحث عن نقطة الانطلاق' }).fill('24.7336, 46.5734'); await page.locator('.row', { hasText: 'إحداثيات' }).click(); await expect(page.locator('.alt').first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('geo')).toBeVisible({ timeout: 20000 }); await page.getByRole('textbox', { name: 'بحث عن نقطة الانطلاق' }).fill('24.7336, 46.5734'); await page.locator('.row', { hasText: 'إحداثيات' }).click(); await expect(page.locator('.alt').first()).toBeVisible({ timeout: 20000 });
 });
 test('avoiding bridges selects the Wadi Hanifa road and explains its small bridge', async ({ page }) => {
   await start(page); await tab(page, 'التفضيلات').click(); await level(page, 'bridges', 'يفضل تجنبه').click(); await level(page, 'tunnels', 'يفضل تجنبه').click(); await page.waitForTimeout(500);
@@ -147,7 +164,8 @@ test('simulation runs, is labelled, and is never stored as a trip; landscape sta
 });
 test('privacy: no location request and no history before consent; deleting removes everything', async ({ page, context }) => {
   await page.addInitScript(() => { (window as any).__geo = 0; const g = navigator.geolocation, f = g.getCurrentPosition.bind(g); g.getCurrentPosition = (...a) => { (window as any).__geo++; f(...a); }; const w = g.watchPosition.bind(g); g.watchPosition = (...a) => { (window as any).__geo++; return w(...a); }; });
-  await context.grantPermissions(['geolocation']); await start(page); await page.waitForTimeout(800); expect(await page.evaluate(() => (window as any).__geo)).toBe(0); expect((await context.cookies()).length).toBe(0);
+  const asked = () => page.evaluate(() => (window as any).__geo); await start(page); await page.waitForTimeout(800); expect(await asked()).toBe(0); // nothing is read before the person allows it
+  await context.grantPermissions(['geolocation']); await page.reload(); await expect(page.locator('.stops .from')).toContainText('بدقة'); expect(await asked()).toBe(1); expect((await context.cookies()).length).toBe(0);
   await page.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('مركز المملكة'); await page.locator('.results .row').first().click(); await expect(page.locator('.alt').first()).toBeVisible({ timeout: 20000 }); expect((await items(page)).filter((i) => ['recent', 'trip', 'tweak'].includes(i.kind))).toEqual([]);
   await tab(page, 'المزيد').click(); await page.getByRole('button', { name: 'الإعدادات والخصوصية' }).click(); await page.getByRole('button', { name: 'احذف كل بياناتي من الجهاز' }).click(); await page.getByRole('button', { name: 'نعم، احذف' }).click(); await expect(page.getByRole('heading', { name: 'إلى أين؟' })).toBeVisible(); expect((await items(page)).filter((i) => i.kind !== 'session')).toEqual([]);
 });

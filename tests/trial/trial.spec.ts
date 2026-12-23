@@ -25,6 +25,11 @@ test('Al Mahdiyah to Diriyah without bridges and tunnels goes through Wadi Hanif
   await expect(f.locator('.alt[data-role=full]')).toHaveAttribute('aria-checked', 'true', { timeout: 30000 }); await expect(f.getByTestId('small-bridges')).toBeVisible(); await expect(f.getByTestId('structures')).toContainText('وادي حنيفة'); await page.waitForTimeout(3500); await page.screenshot({ path: 'test-report/trial-wadi.png' });
   await f.getByTestId('structures').scrollIntoViewIfNeeded(); await page.screenshot({ path: 'test-report/trial-wadi-bridge.png' }); expect(bad).toEqual([]);
 });
+test('opened from its own address, the same build uses the real position and real navigation', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']); await context.setGeolocation({ longitude: 46.502831, latitude: 24.647625, accuracy: 9 }); const bad = watch(page); await page.goto('/index.html');
+  await expect(page.locator('.stops .from')).toContainText('بدقة 9 م', { timeout: 40000 }); await page.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('24.748303, 46.571768'); await page.locator('.row', { hasText: 'إحداثيات' }).click();
+  await expect(page.locator('.alt').first()).toBeVisible({ timeout: 30000 }); await expect(page.locator('.stops .from')).toContainText('موقعي الحالي'); await expect(page.getByRole('button', { name: 'ابدأ الملاحة' })).toBeVisible(); await expect(page.getByRole('button', { name: 'حدد موقعي' })).toBeVisible(); expect(bad).toEqual([]);
+});
 test('search and trial note', async ({ page }) => {
   const bad = watch(page), f = await open(page, '/frame');
   await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('المملكة'); await expect(f.locator('.sheet-body .row').filter({ hasText: 'المملكة' }).first()).toBeVisible(); await page.screenshot({ path: 'test-report/trial-search.png' });

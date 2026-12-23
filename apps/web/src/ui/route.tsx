@@ -1,9 +1,9 @@
-import { TRIAL } from '../trial/flag.ts';
+import { BOXED, TRIAL } from '../trial/flag.ts';
 import { BookmarkPlus, Download, ListOrdered, Lock, LockOpen, MapPinned, Navigation, Play, RotateCcw, Share2, Table2, Trash2, Undo2, SlidersHorizontal, Fuel, Undo } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PREF, toGpx, type FeatureType, type Metric, type PlanResult, type Relaxation, type Route, type RouteFeature } from '@seen/core';
 import * as api from '../data/api.ts';
-import { errText, planRequestOf, replan, setLevel, setStops, shareTrip, undo, useProfile } from '../data/actions.ts';
+import { errText, pickRoute, planRequestOf, replan, setLevel, setStops, shareTrip, undo, useProfile } from '../data/actions.ts';
 import { activeRoute, activeVehicle, get, profiles, save, set, setSettings, toast, tx, uid, useStore, persistSession } from '../data/store.ts';
 import { fly } from '../map/MapView.tsx';
 import { startNav } from './nav.tsx';
@@ -15,8 +15,10 @@ const roleName = (r: Route, plan?: PlanResult | null) => (r.role === 'full' ? (p
 export const missing = (m: Metric) => (m.state === 'noneRecorded' ? tx('لا يوجد مسجّل', 'None recorded') : tx('غير معروف', 'Unknown'));
 
 export function RoutePanel() {
-  const s = useStore((x) => x), r = activeRoute(s), [busy, setBusy] = useState(false);
+  const s = useStore((x) => x), r = activeRoute(s), [busy, setBusy] = useState(false), list = useRef<HTMLDivElement>(null);
   const { stops, plan, planning, planError, loop } = s;
+  // a route chosen on the map brings its card into view
+  useEffect(() => { list.current?.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [s.routeId, plan]);
   const optimize = async () => {
     setBusy(true);
     try { const o = await api.optimize(planRequestOf(stops.filter((x) => !x.via))); const real = stops.filter((x) => !x.via); if (o.order.every((v, i) => v === i)) toast(tx('الترتيب الحالي هو الأقصر وقتًا.', 'The current order is already the quickest.')); else { setStops(o.order.map((i) => real[i]!)); toast(tx(`رُتبت المحطات ووفرت ${dur(o.beforeMs - o.afterMs)}.`, `Reordered, saving ${dur(o.beforeMs - o.afterMs)}.`), 'info', { label: tx('تراجع', 'Undo'), run: undo }); } } catch (e) { toast(errText(e), 'bad'); }
@@ -45,9 +47,6 @@ export function RoutePanel() {
         <button className="btn wide" style={{ marginTop: 8 }} onClick={() => { set({ loop: { ...loop, seed: loop.seed + 100 } }); void replan(true); }}><RotateCcw size={18} />{tx('اقترح جولة أخرى', 'Suggest another loop')}</button></div>
         : <Directions>{stops.filter((x) => !x.via).length > 3 && <button className="btn" disabled={busy} onClick={() => void optimize()}><ListOrdered size={18} />{tx('رتّب المحطات', 'Order stops')}</button>}</Directions>}
 
-      <div className="chips scroll" role="radiogroup" aria-label={tx('نمط القيادة', 'Driving profile')}>
-        {profiles(s).map((p) => <button key={p.id} className="chip" role="radio" aria-checked={s.draft.id === p.id} onClick={() => useProfile(p.id)}>{L(p.name)}{s.draft.id === p.id && s.draftDirty ? ' *' : ''}</button>)}
-      </div>
 
       {planning && <div className="msg" role="status">{tx('نحسب المسارات التي تحقق تفضيلاتك…', 'Finding routes that fit your preferences…')}</div>}
       {planError && <div className="msg bad" role="alert">{planError} <button className="btn" onClick={() => void replan(true)}>{tx('أعد المحاولة', 'Try again')}</button></div>}
@@ -56,14 +55,16 @@ export function RoutePanel() {
       {plan?.status === 'overBudget' && <div className="msg warn">{tx(`قيودك الممنوعة تحتاج إلى وقت أطول من الحد الإضافي (${budgetText(s.draft.budget)}).`, `Your forbidden items need more than the extra time you allowed (${budgetText(s.draft.budget)}).`)} <button className="btn" onClick={() => openPanel('prefs')}>{tx('عدّل الحد', 'Change the limit')}</button></div>}
 
       {!!plan?.unmet?.length && <div className="msg warn" data-testid="unmet">{tx('لا يوجد في بيانات الخريطة طريق بين النقطتين يخلو تمامًا من: ', 'In the map data, no road between these points is entirely free of: ')}{plan.unmet.map((x) => L(PREF[x].label)).join('، ')}. {tx('طبقنا بقية طلباتك كاملة، وقللنا هذه إلى أقل حد.', 'Everything else you asked for is applied in full, and these are kept to a minimum.')}</div>}
-      {plan && plan.routes.length > 0 && <div className="stack" role="radiogroup" aria-label={tx('المسارات', 'Routes')} style={{ opacity: planning ? 0.5 : 1 }}>
-        {plan.routes.map((x) => <button key={x.id} role="radio" aria-checked={x.id === s.routeId} className={`alt ${x.role}`} data-role={x.role} onClick={() => { set({ routeId: x.id, highlight: null }); void persistSession(); }}>
+      {plan && plan.routes.length > 0 && <div className="routes" ref={list} role="radiogroup" aria-label={tx('المسارات', 'Routes')} style={{ opacity: planning ? 0.5 : 1 }}>
+        {plan.routes.map((x) => <button key={x.id} role="radio" aria-checked={x.id === s.routeId} className={`alt ${x.role}`} data-role={x.role} onClick={() => pickRoute(x.id)}>
           <span className="top"><span className="time">{dur(x.timeMs)}</span><span>{dist(x.distance)}</span><span className="role">{roleName(x, plan)}</span></span>
+          {mainRoads(x) && <span className="via">{tx('عبر', 'via')} {mainRoads(x)}</span>}
           <span className="facts">{[!loop && x.role !== 'fastest' ? plus(x.extraMs, x.timeMs) : '', tx(`تطابق ${x.analysis.match}%`, `${x.analysis.match}% match`), x.analysis.metrics.bridges.value ? cnt(x.analysis.metrics.bridges.value, ['جسر كبير واحد', 'جسران كبيران', 'جسور كبيرة', 'جسرًا كبيرًا'], ['large bridge', 'large bridges']) : s.draft.levels.bridges && s.draft.levels.bridges !== 'allow' ? tx('بلا جسور كبيرة', 'no large bridges') : '', x.analysis.metrics.smallBridges?.value ? cnt(x.analysis.metrics.smallBridges.value, ['جسر صغير واحد', 'جسران صغيران', 'جسور صغيرة', 'جسرًا صغيرًا'], ['small bridge', 'small bridges']) : '', x.analysis.metrics.tunnels.value ? cnt(x.analysis.metrics.tunnels.value, ['نفق واحد', 'نفقان', 'أنفاق', 'نفقًا'], ['tunnel', 'tunnels']) : s.draft.levels.tunnels && s.draft.levels.tunnels !== 'allow' ? tx('بلا أنفاق', 'no tunnels') : '', x.analysis.metrics.turns.value ? cnt(x.analysis.metrics.turns.value, ['انعطاف واحد', 'انعطافان', 'انعطافات', 'انعطافًا'], ['turn', 'turns']) : ''].filter(Boolean).join('، ')}</span>
         </button>)}
       </div>}
       {r && <>
-        <div className="btns">{TRIAL ? <button className="btn main" onClick={() => startNav(true)}><Navigation size={18} />{tx('محاكاة الملاحة', 'Simulate navigation')}</button> : <button className="btn main" onClick={() => startNav(false)}><Navigation size={18} />{tx('ابدأ الملاحة', 'Start navigation')}</button>}<button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
+        <Summary r={r} />
+        <div className="btns">{BOXED ? <button className="btn main" onClick={() => startNav(true)}><Navigation size={18} />{tx('محاكاة الملاحة', 'Simulate navigation')}</button> : <button className="btn main" onClick={() => startNav(false)}><Navigation size={18} />{tx('ابدأ الملاحة', 'Start navigation')}</button>}<button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
         {r.role === 'fastest' && <div className="msg warn">{tx('هذا المسار للمقارنة ولا يراعي تفضيلاتك أو استبعاداتك.', 'This one is for comparison. It ignores your preferences and exclusions.')}</div>}
         <Structures r={r} />
         <Departure />
@@ -74,14 +75,32 @@ export function RoutePanel() {
           {!TRIAL && <button className="btn" onClick={() => void shareTrip()}><Share2 size={18} />{tx('شارك', 'Share')}</button>}
           <button className="btn" onClick={() => openPanel('along')}><Fuel size={18} />{tx('خدمات الطريق', 'Services')}</button>
           <button className="btn" onClick={() => openPanel('entrance')}><MapPinned size={18} />{tx('تفاصيل الوصول', 'Arrival')}</button>
-          {!TRIAL && <button className="btn" onClick={gpx}><Download size={18} />GPX</button>}
-          {!TRIAL && <button className="btn" onClick={() => startNav(true)}><Play size={18} />{tx('محاكاة', 'Simulate')}</button>}
+          {!BOXED && <button className="btn" onClick={gpx}><Download size={18} />GPX</button>}
+          {!BOXED && <button className="btn" onClick={() => startNav(true)}><Play size={18} />{tx('محاكاة', 'Simulate')}</button>}
         </div>
         <small>{tx('لتغيير المسار اسحب الخط على الخريطة.', 'Drag the line on the map to reshape the route.')}</small>
       </>}
+      <div className="chips scroll" role="radiogroup" aria-label={tx('نمط القيادة', 'Driving profile')}>
+        {profiles(s).map((p) => <button key={p.id} className="chip" role="radio" aria-checked={s.draft.id === p.id} onClick={() => useProfile(p.id)}>{L(p.name)}{s.draft.id === p.id && s.draftDirty ? ' *' : ''}</button>)}
+      </div>
       {plan && <Notes />}
       <button className="btn wide" onClick={() => openPanel('prefs')}><SlidersHorizontal size={18} />{tx('عدّل التفضيلات', 'Edit preferences')}</button>
     </Body></>;
+}
+/** The two named roads a route follows longest: what tells one suggestion from another. */
+function mainRoads(r: Route): string {
+  const m = new Map<string, number>(); for (const i of r.instructions) if (i.street) m.set(i.street, (m.get(i.street) ?? 0) + i.distance);
+  return [...m].sort((a, b) => b[1] - a[1]).slice(0, 2).map((x) => `\u2068${x[0]}\u2069`).join(tx(' ثم ', ', '));
+}
+/** Trip facts of the selected route. Unknown stays unknown. */
+function Summary({ r }: { r: Route }) {
+  const at = useStore((s) => s.departAt), loop = useStore((s) => s.loop), v = useStore(activeVehicle), k = r.analysis.metrics, [now, setNow] = useState(Date.now());
+  useEffect(() => { const h = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(h); }, []);
+  const n = (m?: Metric) => (!m ? tx('غير معروف', 'Unknown') : m.value === null ? missing(m) : String(m.value)), leave = at ? +new Date(at) : now;
+  const rows: [string, ReactNode][] = [[tx('الوقت المتوقع', 'Travel time'), dur(r.timeMs)], [tx('المسافة', 'Distance'), dist(r.distance)], [tx('الوصول', 'Arrival'), clock(leave + r.timeMs)], [tx('متوسط السرعة', 'Average speed'), tx(`${Math.round(r.distance / r.timeMs * 3600)} كم/س`, `${Math.round(r.distance / r.timeMs * 3600)} km/h`)],
+    [tx('الاستهلاك التقديري', 'Estimated use'), k.fuelUse.value === null ? missing(k.fuelUse) : `${k.fuelUse.value} ${v.fuel === 'electric' ? tx('ك.و.س', 'kWh') : tx('لتر', 'L')}`], ...(loop ? [] : [[tx('مقارنة بالأسرع', 'Versus fastest'), plus(r.extraMs, r.timeMs)] as [string, ReactNode]]),
+    [tx('الإشارات', 'Signals'), n(k.signals)], [tx('الانعطافات', 'Turns'), n(k.turns)], [tx('الدوارات', 'Roundabouts'), n(k.roundabouts)], [tx('جسور كبيرة', 'Large bridges'), n(k.bridges)], [tx('جسور صغيرة', 'Small bridges'), n(k.smallBridges)], [tx('الأنفاق', 'Tunnels'), n(k.tunnels)]];
+  return <section className="box trip" data-testid="trip" aria-label={tx('معلومات الرحلة', 'Trip details')}><dl>{rows.map(([t, x]) => <div key={t}><dt>{t}</dt><dd>{x}</dd></div>)}</dl></section>;
 }
 /** Every bridge and tunnel of the selected route with the facts the map records about it. Heights are rarely recorded, and that is said. */
 function Structures({ r }: { r: Route }) {

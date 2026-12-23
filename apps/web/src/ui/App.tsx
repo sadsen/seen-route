@@ -6,7 +6,7 @@ import MapView, { fly, map } from '../map/MapView.tsx';
 import { Analysis, RoutePanel } from './route.tsx';
 import { AlongPanel, AssistantPanel, DrawPanel, EntrancePanel, ExclusionsPanel, HomePanel, LoopPanel, MorePanel, PointPanel, PrefsPanel, ProfilesPanel, RatePanel, ReportPanel, SavedPanel, TripsPanel, VehiclesPanel } from './panels.tsx';
 import { AboutPanel, AccountPanel, LayersPanel, OfflinePanel, SettingsPanel } from './system.tsx';
-import { TRIAL } from '../trial/flag.ts';
+import { BOXED } from '../trial/flag.ts';
 import { NavOverlay } from './nav.tsx';
 
 const PANELS: Record<Panel, () => JSX.Element> = { home: HomePanel, route: RoutePanel, analysis: Analysis, prefs: PrefsPanel, saved: SavedPanel, assistant: AssistantPanel, more: MorePanel, point: PointPanel, draw: DrawPanel, exclusions: ExclusionsPanel, vehicles: VehiclesPanel, profiles: ProfilesPanel, trips: TripsPanel, along: AlongPanel, loop: LoopPanel, settings: SettingsPanel, offline: OfflinePanel, account: AccountPanel, layers: LayersPanel, report: ReportPanel, rate: RatePanel, entrance: EntrancePanel, about: AboutPanel };
@@ -25,7 +25,7 @@ export function App() {
     <MapView />
     {!online && !nav && <div className="offline" role="status"><WifiOff size={16} style={{ verticalAlign: 'middle' }} /> {tx('دون اتصال: المحفوظ يعمل، والحساب الجديد لا', 'Offline: saved items work, new routes do not')}</div>}
     <div className="ctl">
-      {!TRIAL && <button onClick={() => void myLocation().then((p) => p && fly(p, 16))} aria-label={tx('حدد موقعي', 'My location')}><LocateFixed size={22} /></button>}
+      {!BOXED && <button onClick={() => void myLocation().then((p) => p && fly(p, 16))} aria-label={tx('حدد موقعي', 'My location')}><LocateFixed size={22} /></button>}
       <div className="ctl-group"><button onClick={() => map?.zoomIn()} aria-label={tx('تكبير', 'Zoom in')}><Plus size={20} /></button><button onClick={() => map?.zoomOut()} aria-label={tx('تصغير', 'Zoom out')}><Minus size={20} /></button></div>
       <button onClick={() => map?.easeTo({ bearing: 0, pitch: 0 })} aria-label={tx('اتجه للشمال', 'North up')}><Compass size={22} className="needle" /></button>
       {!nav && <><button aria-pressed={threeD} onClick={() => setSettings({ threeD: !threeD })} aria-label={tx('ثلاثي الأبعاد', '3D')}><Box size={21} /></button><button onClick={() => set({ panel: 'layers', sheet: 'half' })} aria-label={tx('الطبقات', 'Layers')}><Layers size={21} /></button></>}

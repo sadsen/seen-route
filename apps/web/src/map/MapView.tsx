@@ -5,8 +5,9 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { bboxOf, circle, cumulative, meters, project, type LngLat, type Route } from '@seen/core';
 import { reportsIn } from '../data/api.ts';
-import { dragRoute, fillSlot, setStops } from '../data/actions.ts';
+import { dragRoute, fillSlot, pickRoute, setStops } from '../data/actions.ts';
 import { activeRoute, get, persistSession, set, tx, useStore } from '../data/store.ts';
+import { dist, dur } from '../ui/kit.tsx';
 import { buildStyle } from './style.ts';
 import { registerTiles, setArchive } from './tiles.ts';
 
@@ -19,7 +20,7 @@ const poly = (r: LngLat[], properties = {}): GeoJSON.Feature => ({ type: 'Featur
 const pt = (coordinates: LngLat, properties = {}): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates } });
 const fc = (features: GeoJSON.Feature[]): FC => ({ type: 'FeatureCollection', features });
 const EMPTY = fc([]);
-export const COLORS = { route: '#0c7c78', routeCase: '#06403f', alt: '#7d9797', fast: '#566a9b', hot: '#d9482b', like: '#2f8f4e' };
+export const COLORS = { brand: '#0c7c78', route: '#1a73e8', routeCase: '#0b3d91', alt: '#6d7f96', altCase: '#3d4b5f', hot: '#d9482b', like: '#2f8f4e' };
 
 function overlays(m: GLMap) {
   const src = (id: string) => { if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: EMPTY }); };
@@ -29,7 +30,9 @@ function overlays(m: GLMap) {
   add({ id: 'areas', type: 'fill', source: 'areas', paint: { 'fill-color': COLORS.hot, 'fill-opacity': 0.16 } });
   add({ id: 'areas-l', type: 'line', source: 'areas', paint: { 'line-color': COLORS.hot, 'line-width': 1.6, 'line-dasharray': [3, 2] } });
   add({ id: 'explored', type: 'line', source: 'explored', layout: round, paint: { 'line-color': '#7a5cc0', 'line-width': w(2, 8), 'line-opacity': 0.45 } });
-  add({ id: 'alts', type: 'line', source: 'alts', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(3.5, 10), 'line-opacity': 0.75 } });
+  add({ id: 'alts-case', type: 'line', source: 'alts', layout: round, paint: { 'line-color': COLORS.altCase, 'line-width': w(5, 14), 'line-opacity': 0.7 } });
+  add({ id: 'alts', type: 'line', source: 'alts', layout: round, paint: { 'line-color': COLORS.alt, 'line-width': w(3.5, 10) } });
+  add({ id: 'alts-hit', type: 'line', source: 'alts', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 26 } });
   add({ id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': COLORS.routeCase, 'line-width': w(6, 17) } });
   add({ id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(4, 12) } });
   add({ id: 'route-hit', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 34 } });
@@ -46,8 +49,8 @@ const data = (id: string, d: FC) => (map?.getSource(id) as GeoJSONSource | undef
 export function paint() {
   if (!map) return;
   const s = get(), r = activeRoute(s);
-  data('alts', fc((s.nav ? [] : (s.plan?.routes ?? [])).filter((x) => x.id !== s.routeId).map((x) => line(x.points, { id: x.id, color: x.role === 'fastest' ? COLORS.fast : COLORS.alt }))));
-  data('route', r ? fc([line(r.points, { color: r.role === 'fastest' ? COLORS.fast : COLORS.route })]) : EMPTY);
+  data('alts', fc((s.nav ? [] : (s.plan?.routes ?? [])).filter((x) => x.id !== s.routeId).map((x) => line(x.points, { id: x.id }))));
+  data('route', r ? fc([line(r.points, { color: COLORS.route })]) : EMPTY);
   data('feat', r && s.highlight ? fc(r.features.filter((f) => f.type === s.highlight).flatMap((f) => [...(f.to > f.from ? [line(r.points.slice(f.from, f.to + 1))] : []), pt(f.at)])) : EMPTY);
   data('areas', fc(s.items.exclusion.filter((x) => x.enabled && x.polygon).map((x) => poly(x.polygon!, { id: x.id }))));
   data('explored', s.settings.showExplored && !s.nav ? fc(s.items.trip.filter((t) => t.line && t.line.length > 1).map((t) => line(t.line!))) : EMPTY);
@@ -60,7 +63,7 @@ function paintPoints() {
   const s = get();
   data('pts', fc(s.nav ? [] : [
     ...s.along.map((p) => pt([p.lon, p.lat], { color: '#5a4fa3', r: 6, t: 'place', id: p.id })),
-    ...s.items.place.map((p) => pt(p.point, { color: p.tag === 'star' ? '#d19a10' : COLORS.route, r: 7, t: 'saved', id: p.id })),
+    ...s.items.place.map((p) => pt(p.point, { color: p.tag === 'star' ? '#d19a10' : COLORS.brand, r: 7, t: 'saved', id: p.id })),
     ...s.items.entrance.map((p) => pt(p.point, { color: '#1f6f43', r: 5, t: 'entrance', id: p.id })),
     ...(s.settings.showReports ? reports.map((p) => pt([p.lon, p.lat], { color: p.status === 'confirmed' ? COLORS.hot : '#a7a7a7', r: 6, t: 'report', id: p.id })) : []),
     ...s.items.road.map((p) => pt(p.at, { color: p.feeling === 'like' ? COLORS.like : COLORS.hot, r: 4, t: 'road', id: p.id })),
@@ -78,6 +81,12 @@ export const fly = (p: LngLat, zoom = 15) => { if (map) map.fitBounds([p, p], { 
 
 const isNight = (t: string) => t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
 
+/** A label spot on every line: where the line runs alone if it does anywhere, and clear of the other labels and of both ends. */
+function labelSpots(lines: LngLat[][]): LngLat[] {
+  const some = lines.map((l) => { const c = cumulative(l), total = c.at(-1)!; return Array.from({ length: 60 }, (_, i) => l[c.findIndex((x) => x >= (total * (i + 1)) / 62)]!); });
+  const b = bboxOf(lines.flat()), span = meters([b[0], b[1]], [b[2], b[3]]) || 1, used: LngLat[] = [lines[0]![0]!, lines[0]!.at(-1)!], near = (p: LngLat, q: LngLat[]) => Math.min(...q.map((x) => meters(p, x))) / span;
+  return some.map((l, i) => { let best = l[30]!, top = -1; for (const p of l) { const v = Math.min(near(p, some.flatMap((o, j) => (j === i ? [] : o))), 0.08) + 2 * Math.min(near(p, used), 0.22); if (v > top) { top = v; best = p; } } used.push(best); return best; });
+}
 export default function MapView() {
   const el = useRef<HTMLDivElement>(null), markers = useRef<Marker[]>([]), meMarker = useRef<Marker | null>(null);
   const basemap = useStore((s) => s.settings.basemap), theme = useStore((s) => s.settings.theme), threeD = useStore((s) => s.settings.threeD), lang = useStore((s) => s.settings.lang), config = useStore((s) => s.config);
@@ -101,8 +110,9 @@ export default function MapView() {
       if (s.nav) return;
       const near: [[number, number], [number, number]] = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
       if (s.pickFor !== null) { const at = m.queryRenderedFeatures(near, { layers: ['t-poi'].filter((l) => m.getLayer(l)) })[0]; return fillSlot(s.pickFor, { point: p, name: String(at?.properties.name ?? '') || tx('نقطة على الخريطة', 'Point on map') }); }
-      const hit = m.queryRenderedFeatures(near, { layers: ['pts', 'alts'].filter((l) => m.getLayer(l)) })[0];
-      if (hit?.layer.id === 'alts') return set({ routeId: String(hit.properties.id) });
+      const hit = m.queryRenderedFeatures(near, { layers: ['pts', 'route', 'alts-hit'].filter((l) => m.getLayer(l)) })[0];
+      if (hit?.layer.id === 'route') return; // the selected route is on top where routes share a road
+      if (hit?.layer.id === 'alts-hit') return pickRoute(String(hit.properties.id));
       if (hit) { const [lon, lat] = (hit.geometry as GeoJSON.Point).coordinates as LngLat, id = String(hit.properties.id); const rec = [...s.items.place, ...s.items.entrance.map((x) => ({ id: x.id, name: `${x.facility} — ${x.gate}` })), ...s.along].find((x) => x.id === id); return set({ picked: { point: [lon, lat], name: rec?.name, id, kind: String(hit.properties.t) }, panel: 'point', sheet: 'half' }); }
       const poi = m.queryRenderedFeatures(near, { layers: ['t-poi'].filter((l) => m.getLayer(l)) })[0];
       if (poi) set({ picked: { point: (poi.geometry as GeoJSON.Point).coordinates as LngLat, name: String(poi.properties.name ?? '') }, panel: 'point', sheet: 'half' });
@@ -121,7 +131,7 @@ export default function MapView() {
       }
       if (touch) hold = setTimeout(() => pick(p), 550);
     };
-    const move = (e: MapTouchEvent | MapMouseEvent) => { clearTimeout(hold); if (from) data('drag', fc([pt([e.lngLat.lng, e.lngLat.lat])])); else if (e.type === 'mousemove') m.getCanvas().style.cursor = get().draw ? 'crosshair' : m.getLayer('route-hit') && activeRoute(get()) && m.queryRenderedFeatures(e.point, { layers: ['route-hit'] }).length ? 'grab' : ''; };
+    const move = (e: MapTouchEvent | MapMouseEvent) => { clearTimeout(hold); if (from) data('drag', fc([pt([e.lngLat.lng, e.lngLat.lat])])); else if (e.type === 'mousemove') m.getCanvas().style.cursor = get().draw ? 'crosshair' : m.getLayer('route-hit') && activeRoute(get()) && m.queryRenderedFeatures(e.point, { layers: ['route-hit'] }).length ? 'grab' : m.getLayer('alts-hit') && m.queryRenderedFeatures(e.point, { layers: ['alts-hit'] }).length ? 'pointer' : ''; };
     const up = (e: MapTouchEvent | MapMouseEvent) => { clearTimeout(hold); if (!from) return; const a = from, b: LngLat = [e.lngLat.lng, e.lngLat.lat]; from = null; m.dragPan.enable(); data('drag', EMPTY); const pa = m.project(a), pb = m.project(b); if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > 14) dragRoute(a, b); };
     m.on('touchstart', (e) => down(e, true)); m.on('mousedown', (e) => { if (e.originalEvent.button === 0) down(e, false); });
     m.on('touchmove', move); m.on('mousemove', move); m.on('touchend', up); m.on('mouseup', up);
@@ -141,7 +151,14 @@ export default function MapView() {
 
   useEffect(paint, [plan, routeId, items, draw, highlight, along, nav, showReports, showExplored]);
   useEffect(() => { void loadReports(); }, [showReports, config]);
-  useEffect(() => { const r = activeRoute(get()); if (r && !get().nav) fit(r.points); }, [plan]);
+  useEffect(() => { const s = get(); if (s.plan?.routes.length && !s.nav) fit(s.plan.routes.flatMap((r) => r.points)); }, [plan]);
+  // every suggested route carries its time; pressing the label, like pressing the line, selects that route
+  useEffect(() => {
+    if (!map || nav || !plan || plan.routes.length < 2) return;
+    const spots = labelSpots(plan.routes.map((r) => r.points));
+    const list = plan.routes.map((r, i) => { const on = r.id === routeId, d = document.createElement('button'); d.type = 'button'; d.className = `route-tag ${on ? 'on' : ''}`; d.innerHTML = '<b></b> <span></span>'; d.children[0]!.textContent = dur(r.timeMs); d.children[1]!.textContent = dist(r.distance); d.setAttribute('aria-label', tx(`${dur(r.timeMs)} ${dist(r.distance)}، اختر هذا المسار`, `${dur(r.timeMs)} ${dist(r.distance)}, choose this route`)); d.onclick = (e) => { e.stopPropagation(); pickRoute(r.id); }; const k = new Marker({ element: d, anchor: 'bottom' }).setLngLat(spots[i]!).addTo(map!); d.style.zIndex = on ? '3' : '2'; return k; });
+    return () => list.forEach((k) => k.remove());
+  }, [plan, routeId, nav, lang]);
   useEffect(() => { if (highlight) { const r = activeRoute(get()); const f = r?.features.filter((x) => x.type === highlight) ?? []; if (f.length) fit(f.map((x) => x.at), 15); } }, [highlight]);
   useEffect(() => { if (picked) fly(picked.point, 14); }, [picked]);
   useEffect(() => { if (needStart && stops[0]) fly(stops[0].point, 13); }, [needStart, stops]);

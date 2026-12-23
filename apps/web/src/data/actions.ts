@@ -1,7 +1,7 @@
 import { activeExclusions, circle, buffer, expired, mainRoute, meters, parseLink, project, cumulative, shareRoute, sharePlace, type DrivingProfile, type LngLat, type ParsedCommand, type PlanRequest, type PrefId, type Level, type Route, type Stop, type Trip } from '@seen/core';
 import { platform } from '../platform/index.ts';
 import * as api from './api.ts';
-import { TRIAL } from '../trial/flag.ts';
+import { BOXED, TRIAL } from '../trial/flag.ts';
 import { activeRoute, activeVehicle, get, persistSession, profiles, save, set, toast, tx, uid, type PointPick, type Slot } from './store.ts';
 
 export const errText = (e: unknown): string => {
@@ -47,14 +47,22 @@ export async function replan(force = false): Promise<void> {
     set({ planning: false, planError: errText(e), ...(e instanceof api.ApiError && e.code === 'offline' && s.plan ? { stale: true } : { plan: null, routeId: null }) });
   }
 }
+export function pickRoute(id: string) { set({ routeId: id, highlight: null }); void persistSession(); }
 const pushUndo = () => set((s) => ({ undo: [...s.undo.slice(-29), { stops: s.stops, draft: s.draft }] }));
 export function setStops(stops: Stop[], opts: { undoable?: boolean } = {}) { if (opts.undoable !== false) pushUndo(); set({ stops, needStart: false, locked: false }); void persistSession(true); void replan(true); }
 export function undo() { const u = get().undo.at(-1); if (!u) return; set((s) => ({ undo: s.undo.slice(0, -1), stops: u.stops, needStart: false, draft: u.draft, locked: false })); void persistSession(true); void replan(true); }
 
+/** Asks the device for its position; the browser or phone shows its own permission question the first time. */
 export async function myLocation(): Promise<LngLat | null> {
-  if (TRIAL) { toast(tx('موقعك المباشر غير متاح في نسخة التجربة. اختر نقطة البداية بالبحث أو من الخريطة.', 'Live location is not available in this trial. Pick a start by searching or on the map.')); return null; }
-  try { const f = await platform.geo.current(); set({ me: f }); return f.point; }
-  catch { toast(tx('تعذر تحديد موقعك. اسمح بالوصول للموقع أو اختر نقطة البداية من الخريطة.', 'Could not get your location. Allow access or pick a start on the map.'), 'bad'); return null; }
+  if (BOXED) { set({ geo: 'boxed' }); toast(tx('صفحات Claude لا تسمح بقراءة الموقع. اختر نقطة الانطلاق بالبحث أو من الخريطة.', 'Pages inside Claude cannot read the location. Pick a start by searching or on the map.')); return null; }
+  try { const f = await platform.geo.current(); set({ me: f, geo: 'granted' }); return f.point; }
+  catch (e) { const denied = (e as GeolocationPositionError).code === 1 || (await platform.geo.permission().catch(() => '')) === 'denied'; set({ geo: denied ? 'denied' : 'failed' }); toast(denied ? tx('الموقع محجوب. اسمح بالوصول للموقع من إعدادات المتصفح أو الجهاز، ثم أعد المحاولة.', 'Location is blocked. Allow location access in the browser or device settings, then try again.') : tx('تعذر تحديد موقعك. تأكد من تشغيل خدمة الموقع ثم أعد المحاولة.', 'Could not get your location. Check that location services are on, then try again.'), 'bad'); return null; }
+}
+/** On opening: a permission given earlier is used at once; otherwise the start field offers to ask for it. */
+export async function initLocation() {
+  if (BOXED) return set({ geo: 'boxed' });
+  const p = await platform.geo.permission().catch(() => 'prompt' as const); set({ geo: p === 'granted' || p === 'denied' ? p : 'prompt' });
+  if (p === 'granted') await myLocation();
 }
 export const HERE = () => tx('موقعي الحالي', 'My current location');
 /** Directions to a place. The start is the current location unless the user already chose one; without either, the start field asks for it. */
@@ -63,7 +71,7 @@ export async function goTo(p: PointPick, extra: Partial<Stop> = {}) {
   let start: Stop | undefined = s.needStart ? undefined : s.stops[0];
   set({ panel: 'route', sheet: 'half', picked: null, loop: null, pickFor: null, ...(start ? {} : { stops: [dest], needStart: true, plan: null, routeId: null }) });
   remember(p);
-  if (!start && !TRIAL) { set({ locating: true }); const me = await myLocation(); set({ locating: false }); if (me) start = { point: me, name: HERE() }; }
+  if (!start && !BOXED) { set({ locating: true }); const me = await myLocation(); set({ locating: false }); if (me) start = { point: me, name: HERE() }; }
   if (!start || (!s.stops[0] && get().stops[0] !== dest)) return; // no location, or the user filled the field meanwhile
   setStops([start, dest]);
 }
@@ -81,7 +89,7 @@ export function fillSlot(slot: Slot, p: PointPick) {
   if (typeof slot !== 'number') return addStop(p, slot);
   set({ panel: 'route', sheet: 'half', picked: null, pickFor: null }); setStops(get().stops.map((x, i) => (i === slot ? { point: p.point, name: p.name } : x)));
 }
-export async function startHere() { const me = await myLocation(); if (me) addStop({ point: me, name: HERE() }, 'start'); }
+export async function startHere() { set({ locating: true }); const me = await myLocation(); set({ locating: false }); if (me) addStop({ point: me, name: HERE() }, 'start'); }
 /** Drops a mandatory shaping point where the user released the dragged line. */
 export function dragRoute(from: LngLat, to: LngLat) {
   const s = get(), r = activeRoute(s); if (!r) return;
@@ -144,7 +152,7 @@ export async function applyCommand(c: ParsedCommand): Promise<string | null> {
   let dest: PointPick | null = null;
   if (c.destination?.kind === 'saved') { const key = c.destination.key, p = s.items.place.find((x) => x.tag === key); if (!p) return key === 'home' ? tx('لم تحفظ موقع البيت بعد. ابحث عنه أو اضغط مطولًا عليه في الخريطة ثم احفظه «البيت».', 'Home is not saved yet. Find it or long-press it on the map, then save it as Home.') : tx('لم تحفظ موقع العمل بعد.', 'Work is not saved yet.'); dest = p; }
   if (c.destination?.kind === 'search') { const r = await api.search(c.destination.query, s.me?.point ?? s.view.center); if (!r[0]) return tx(`لم أجد «${c.destination.query}» في بيانات الخريطة.`, `“${c.destination.query}” is not in the map data.`); dest = { point: [r[0].lon, r[0].lat], name: r[0].name }; }
-  if (c.roundTrip) { const me = s.me?.point ?? (TRIAL && s.stops[0] ? null : await myLocation()); if (!me && !s.stops[0]) return tx('حدد نقطة البداية أولًا.', 'Set a starting point first.'); set({ loop: { ...c.roundTrip, seed: 1 }, stops: [s.stops[0] ?? { point: me!, name: HERE() }], panel: 'route', sheet: 'half' }); void replan(true); return null; }
+  if (c.roundTrip) { const me = s.me?.point ?? (BOXED && s.stops[0] ? null : await myLocation()); if (!me && !s.stops[0]) return tx('حدد نقطة البداية أولًا.', 'Set a starting point first.'); set({ loop: { ...c.roundTrip, seed: 1 }, stops: [s.stops[0] ?? { point: me!, name: HERE() }], panel: 'route', sheet: 'half' }); void replan(true); return null; }
   if (dest) { await goTo(dest, c.side ? { side: c.side } : {}); return null; }
   if (c.side && s.stops.length > 1) { const l = [...s.stops]; l[l.length - 1] = { ...l.at(-1)!, side: c.side }; setStops(l); set({ panel: 'route' }); return null; }
   if (s.stops.length > 1) { set({ panel: 'route', sheet: 'half' }); void replan(true); return null; }
