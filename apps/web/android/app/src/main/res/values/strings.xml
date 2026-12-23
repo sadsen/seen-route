@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">سين المسار</string>
+    <string name="title_activity_main">سين المسار</string>
+    <string name="package_name">com.seensu.route</string>
+    <string name="custom_url_scheme">seenroute</string>
+    <string name="link_host">route.seensu.com</string>
+</resources>

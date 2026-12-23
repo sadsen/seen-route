@@ -1,0 +1,64 @@
+{
+ "date": "2026-12-13",
+ "area": {
+  "ar": "الرياض",
+  "en": "Riyadh"
+ },
+ "km": 33257,
+ "rows": [
+  {
+   "ar": "الاسم",
+   "en": "Name",
+   "pct": 52.99,
+   "pctMajor": 78.25
+  },
+  {
+   "ar": "السرعة المحددة",
+   "en": "Speed limit",
+   "pct": 23.69,
+   "pctMajor": 55.76
+  },
+  {
+   "ar": "عدد المسارات",
+   "en": "Lanes",
+   "pct": 11.22,
+   "pctMajor": 55.81
+  },
+  {
+   "ar": "نوع السطح",
+   "en": "Surface",
+   "pct": 12.39,
+   "pctMajor": 31.64
+  },
+  {
+   "ar": "جودة السطح",
+   "en": "Smoothness",
+   "pct": 0.18,
+   "pctMajor": 0.75
+  },
+  {
+   "ar": "الإضاءة",
+   "en": "Lighting",
+   "pct": 4.74,
+   "pctMajor": 16.65
+  },
+  {
+   "ar": "العرض",
+   "en": "Width",
+   "pct": 0.2,
+   "pctMajor": 0.52
+  },
+  {
+   "ar": "حد الارتفاع أو الوزن أو العرض",
+   "en": "Height, weight or width limit",
+   "pct": 0.48,
+   "pctMajor": 3.06
+  },
+  {
+   "ar": "الاتجاه الواحد",
+   "en": "One-way tag",
+   "pct": 39.23,
+   "pctMajor": 96.53
+  }
+ ]
+}

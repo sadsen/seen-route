@@ -1,0 +1,103 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { api, ApiError } from '../data/api.ts';
+import { errText } from '../data/actions.ts';
+import { get, reload, setSettings, tx, useStore } from '../data/store.ts';
+import { Field, Seg, Switch } from '../ui/kit.tsx';
+import '../styles.css';
+import './admin.css';
+
+type User = { id: string; email: string; name: string; role: 'user' | 'reviewer' | 'admin'; disabled?: number; createdAt?: number };
+type Rec = Record<string, unknown>;
+const when = (n: number) => new Date(n).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+function useLoad<T>(path: string): [T | null, () => void, string] {
+  const [d, set] = useState<T | null>(null), [err, setErr] = useState('');
+  const load = useCallback(() => { setErr(''); api<T>('GET', path).then(set).catch((e) => setErr(errText(e))); }, [path]);
+  useEffect(load, [load]);
+  return [d, load, err];
+}
+const Table = ({ head, children }: { head: string[]; children: ReactNode }) => <div className="wrap"><table className="tbl"><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+const Err = ({ t }: { t: string }) => (t ? <div className="msg bad" role="alert">{t}</div> : null);
+
+function Overview() {
+  const [d, load, err] = useLoad<{ engine: Rec & { ok: boolean }; reports: { status: string; n: number }[]; users: number; errors24h: number; usage: { day: string; metric: string; n: number }[]; limits: { planPerDay: number; searchPerDay: number }; today: { plan: number; search: number }; cost: { fixedMonthlyUsd: number; perThousandPlansUsd: number; estimate30dUsd: number }; feeds: { id: string; purpose: string; enabled: boolean }[]; ai: boolean }>('/api/admin/overview');
+  if (!d) return <><Err t={err} /></>;
+  const n = (s: string) => d.reports.find((r) => r.status === s)?.n ?? 0, days = [...new Set(d.usage.map((u) => u.day))].slice(-14), max = Math.max(1, ...d.usage.filter((u) => u.metric === 'plan').map((u) => u.n));
+  const feed = (p: string) => d.feeds.some((f) => f.purpose === p && f.enabled);
+  const St = ({ on, off }: { on: boolean; off?: string }) => <span className={on ? 'ok' : 'no'}>{on ? tx('يعمل', 'Working') : (off ?? tx('غير مفعّل', 'Not enabled'))}</span>;
+  return <div className="stack lg"><section className="stack"><h2>{tx('حالة الخدمات', 'Service status')}</h2><Table head={[tx('الخدمة', 'Service'), tx('الحالة', 'Status'), tx('تفاصيل', 'Details')]}>
+    <tr><th>{tx('محرك المسارات', 'Routing engine')}</th><td><St on={d.engine.ok} off={tx('متوقف', 'Down')} /></td><td>{d.engine.ok ? <span className="ltr">{String(d.engine.engine)}, {String(d.engine.dataDate).slice(0, 10)}, {String(d.engine.ms)} ms</span> : String(d.engine.error)}</td></tr>
+    <tr><th>{tx('الطقس', 'Weather')}</th><td><St on={feed('weather')} /></td><td /></tr><tr><th>{tx('الحركة المرورية', 'Traffic')}</th><td><St on={feed('traffic')} /></td><td /></tr><tr><th>{tx('الإغلاقات', 'Closures')}</th><td><St on={feed('closures')} /></td><td /></tr><tr><th>{tx('مزود اللغة الخارجي', 'External language provider')}</th><td><St on={d.ai} /></td><td /></tr></Table></section>
+    <section className="stack"><h2>{tx('الاستخدام والتكلفة', 'Usage and cost')}</h2><Table head={[tx('البند', 'Item'), tx('القيمة', 'Value')]}>
+      <tr><th>{tx('مسارات اليوم', 'Routes today')}</th><td>{d.today.plan} / {d.limits.planPerDay}</td></tr><tr><th>{tx('عمليات البحث اليوم', 'Searches today')}</th><td>{d.today.search} / {d.limits.searchPerDay}</td></tr><tr><th>{tx('تقدير تكلفة 30 يومًا', 'Estimated cost, 30 days')}</th><td className="ltr">${d.cost.estimate30dUsd.toFixed(2)}</td></tr><tr><th>{tx('الحسابات', 'Accounts')}</th><td>{d.users}</td></tr><tr><th>{tx('بلاغات بانتظار المراجعة', 'Reports to review')}</th><td>{n('pending')}</td></tr><tr><th>{tx('أخطاء آخر 24 ساعة', 'Errors, last 24 h')}</th><td>{d.errors24h}</td></tr></Table>
+      {days.length > 1 && <figure className="usage"><figcaption>{tx('المسارات يوميًا', 'Routes per day')}</figcaption><div>{days.map((x) => { const v = d.usage.find((u) => u.day === x && u.metric === 'plan')?.n ?? 0; return <i key={x} title={`${x}: ${v}`} style={{ height: `${(v / max) * 100}%` }} />; })}</div></figure>}</section>
+    <button className="btn" onClick={load}>{tx('حدّث', 'Refresh')}</button></div>;
+}
+
+function Reports() {
+  const [st, setSt] = useState<'pending' | 'confirmed' | 'rejected'>('pending'), [d, load, err] = useLoad<{ id: string; type: string; lat: number; lon: number; wayId: number | null; street: string; note: string; confirmations: number; createdAt: number; expiresAt: number | null }[]>(`/api/admin/reports?status=${st}`), [bad, setBad] = useState('');
+  const act = (id: string, status: string) => void api('POST', `/api/admin/reports/${id}`, { status }).then(load).catch((e) => setBad(errText(e)));
+  return <div className="stack"><h2>{tx('مراجعة البلاغات', 'Review reports')}</h2><Seg label={tx('الحالة', 'Status')} value={st} onPick={setSt} options={[{ v: 'pending', t: tx('بانتظار المراجعة', 'Pending') }, { v: 'confirmed', t: tx('مؤكدة', 'Confirmed') }, { v: 'rejected', t: tx('مرفوضة', 'Rejected') }]} /><Err t={err || bad} />
+    {d?.length === 0 && <div className="msg">{tx('لا بلاغات في هذه الحالة.', 'No reports here.')}</div>}
+    {!!d?.length && <Table head={[tx('النوع', 'Type'), tx('الموقع', 'Location'), tx('تأكيدات', 'Votes'), tx('التاريخ', 'Date'), '']}>{d.map((r) => <tr key={r.id}><td>{r.type}{r.note && <small><bdi>{r.note}</bdi></small>}</td><td><bdi>{r.street || tx('غير مرتبط بطريق', 'Not linked to a road')}</bdi><small><a className="ltr" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lon}#map=18/${r.lat}/${r.lon}`}>{r.lat.toFixed(5)}, {r.lon.toFixed(5)}</a></small></td><td>{r.confirmations}</td><td><span className="ltr">{when(r.createdAt)}</span>{r.expiresAt && <small>{tx('ينتهي', 'expires')} <span className="ltr">{when(r.expiresAt)}</span></small>}</td><td><div className="btns">{st !== 'confirmed' && <button className="btn" onClick={() => act(r.id, 'confirmed')}>{tx('أكّد', 'Confirm')}</button>}{st !== 'rejected' && <button className="btn danger" onClick={() => act(r.id, 'rejected')}>{tx('ارفض', 'Reject')}</button>}</div></td></tr>)}</Table>}</div>;
+}
+
+const FIELDS: Record<string, { k: string; ar: string; en: string; opts?: string[]; type?: 'num' | 'bool' }[]> = {
+  maps: [{ k: 'id', ar: 'المعرّف', en: 'Id' }, { k: 'name.ar', ar: 'الاسم بالعربية', en: 'Arabic name' }, { k: 'name.en', ar: 'الاسم بالإنجليزية', en: 'English name' }, { k: 'kind', ar: 'الفئة', en: 'Kind', opts: ['vector', 'satellite', 'terrain'] }, { k: 'type', ar: 'النوع', en: 'Type', opts: ['pmtiles', 'raster', 'style', 'dem'] }, { k: 'url', ar: 'الرابط', en: 'URL' }, { k: 'attribution', ar: 'نص الإسناد', en: 'Attribution' }, { k: 'license', ar: 'الترخيص', en: 'Licence' }, { k: 'maxzoom', ar: 'أقصى تقريب', en: 'Max zoom', type: 'num' }, { k: 'offline', ar: 'يسمح بالتنزيل', en: 'Offline allowed', type: 'bool' }, { k: 'enabled', ar: 'مفعّل', en: 'Enabled', type: 'bool' }],
+  routing: [{ k: 'id', ar: 'المعرّف', en: 'Id' }, { k: 'name', ar: 'الاسم', en: 'Name' }, { k: 'type', ar: 'النوع', en: 'Type', opts: ['graphhopper'] }, { k: 'url', ar: 'الرابط (فارغ = محرك النشر)', en: 'URL (blank = deployment engine)' }, { k: 'enabled', ar: 'مفعّل', en: 'Enabled', type: 'bool' }],
+  feeds: [{ k: 'id', ar: 'المعرّف', en: 'Id' }, { k: 'name', ar: 'الاسم', en: 'Name' }, { k: 'purpose', ar: 'الغرض', en: 'Purpose', opts: ['traffic', 'closures', 'weather'] }, { k: 'type', ar: 'الصيغة', en: 'Format', opts: ['geojson', 'open-meteo'] }, { k: 'url', ar: 'الرابط', en: 'URL' }, { k: 'attribution', ar: 'نص الإسناد', en: 'Attribution' }, { k: 'license', ar: 'الترخيص', en: 'Licence' }, { k: 'enabled', ar: 'مفعّل', en: 'Enabled', type: 'bool' }],
+  obstacles: [{ k: 'id', ar: 'المعرّف', en: 'Id' }, { k: 'name.ar', ar: 'الاسم بالعربية', en: 'Arabic name' }, { k: 'name.en', ar: 'الاسم بالإنجليزية', en: 'English name' }, { k: 'temporary', ar: 'مؤقت', en: 'Temporary', type: 'bool' }, { k: 'ttlHours', ar: 'الصلاحية (ساعة)', en: 'Lifetime (hours)', type: 'num' }, { k: 'hazard', ar: 'أثره على المسار', en: 'Routing effect', opts: ['', 'closure', 'works', 'flood'] }, { k: 'enabled', ar: 'مفعّل', en: 'Enabled', type: 'bool' }],
+};
+const BLANK: Record<string, Rec> = { maps: { id: '', name: { ar: '', en: '' }, kind: 'satellite', type: 'raster', url: 'https://', attribution: '', license: '', maxzoom: 14, offline: false, enabled: false }, routing: { id: '', name: '', type: 'graphhopper', url: 'https://', enabled: false }, feeds: { id: '', name: '', purpose: 'closures', type: 'geojson', url: 'https://', attribution: '', license: '', enabled: false }, obstacles: { id: '', name: { ar: '', en: '' }, temporary: true, ttlHours: 24, enabled: true } };
+const read = (o: Rec, k: string): unknown => k.split('.').reduce<unknown>((x, p) => (x as Rec | undefined)?.[p], o);
+const write = (o: Rec, k: string, v: unknown): Rec => { const [a, b] = k.split('.') as [string, string?]; return b ? { ...o, [a]: { ...(o[a] as Rec), [b]: v } } : { ...o, [a]: v }; };
+
+function Editor({ k, title, all, load }: { k: string; title: string; all: Record<string, unknown>; load: () => void }) {
+  const [v, setV] = useState(all[k]), [raw, setRaw] = useState(JSON.stringify(all[k], null, 2)), [msg, setMsg] = useState<[string, boolean] | null>(null), f = FIELDS[k], list = v as Rec[];
+  const put = async () => { try { await api('PUT', `/api/admin/settings/${k}`, f || k === 'features' || k === 'limits' || k === 'costs' ? v : JSON.parse(raw)); setMsg([tx('حُفظ.', 'Saved.'), true]); load(); } catch (e) { setMsg([e instanceof ApiError ? `${tx('لم يُحفظ', 'Not saved')}: ${e.message}` : e instanceof SyntaxError ? tx('صيغة JSON غير صحيحة.', 'Invalid JSON.') : errText(e), false]); } };
+  const reset = async () => { if (!confirm(tx('العودة إلى القيم الافتراضية؟', 'Restore the defaults?'))) return; await api('DELETE', `/api/admin/settings/${k}`); location.reload(); };
+  return <details className="box"><summary><h3>{title}</h3></summary><div className="stack" style={{ marginTop: 12 }}>
+    {f ? <>{list.map((o, i) => <details key={i} className="msg" open={!o.id}><summary><strong>{String(read(o, 'name.ar') ?? o.name ?? (o.id || tx('جديد', 'New')))}</strong> {o.enabled ? '' : `(${tx('متوقف', 'off')})`}</summary><div className="grid2" style={{ marginTop: 10 }}>{f.map((x) => x.type === 'bool' ? <Switch key={x.k} label={tx(x.ar, x.en)} on={read(o, x.k) === true} set={(b) => setV(list.map((y, j) => (j === i ? write(y, x.k, b) : y)))} /> : <Field key={x.k} label={tx(x.ar, x.en)}>{x.opts ? <select className="input" value={String(read(o, x.k) ?? '')} onChange={(e) => setV(list.map((y, j) => (j === i ? write(y, x.k, e.target.value || undefined) : y)))}>{x.opts.map((q) => <option key={q} value={q}>{q || tx('لا أثر', 'none')}</option>)}</select> : <input className="input" dir={x.k === 'url' ? 'ltr' : 'auto'} type={x.type === 'num' ? 'number' : 'text'} value={String(read(o, x.k) ?? '')} onChange={(e) => setV(list.map((y, j) => (j === i ? write(y, x.k, x.type === 'num' ? Number(e.target.value) : e.target.value) : y)))} />}</Field>)}</div><button className="btn danger" onClick={() => setV(list.filter((_, j) => j !== i))}>{tx('احذف', 'Remove')}</button></details>)}<button className="btn" onClick={() => setV([...list, structuredClone(BLANK[k]!)])}>{tx('أضف', 'Add')}</button></>
+      : k === 'features' ? Object.entries(v as Record<string, boolean>).map(([n, on]) => <Switch key={n} label={({ roundTrip: tx('الجولات الدائرية', 'Round trips'), corridor: tx('خدمات الطريق', 'Services along routes'), reports: tx('البلاغات', 'Reports'), accounts: tx('الحسابات', 'Accounts'), assistantAi: tx('مزود اللغة الخارجي', 'External language provider'), terrain3d: tx('التضاريس ثلاثية الأبعاد', '3D terrain') } as Record<string, string>)[n] ?? n} on={on} set={(b) => setV({ ...(v as Rec), [n]: b })} />)
+      : k === 'limits' || k === 'costs' ? <div className="grid2">{Object.entries(v as Record<string, number>).map(([n, x]) => <Field key={n} label={({ planPerDay: tx('مسارات يوميًا', 'Routes per day'), searchPerDay: tx('عمليات بحث يوميًا', 'Searches per day'), fixedMonthlyUsd: tx('تكلفة ثابتة شهرية (دولار)', 'Fixed monthly cost (USD)'), perThousandPlansUsd: tx('تكلفة كل 1000 مسار (دولار)', 'Cost per 1000 routes (USD)') } as Record<string, string>)[n] ?? n}><input className="input" type="number" value={x} onChange={(e) => setV({ ...(v as Rec), [n]: Number(e.target.value) })} /></Field>)}</div>
+      : <><small>{k === 'coverage' ? tx('قائمة مناطق: الاسم وحدود [غرب، جنوب، شرق، شمال] والميزات. القائمة الفارغة تعني كل التغطية.', 'List of areas: name, bbox [west, south, east, north] and features. An empty list means everywhere.') : tx('أنماط القيادة الافتراضية بصيغة JSON.', 'Default driving profiles as JSON.')}</small><textarea className="input code" dir="ltr" spellCheck={false} value={raw} onChange={(e) => setRaw(e.target.value)} /></>}
+    {msg && <div className={`msg ${msg[1] ? 'good' : 'bad'}`} role="status">{msg[0]}</div>}<div className="btns"><button className="btn main" onClick={() => void put()}>{tx('احفظ', 'Save')}</button><button className="btn" onClick={() => void reset()}>{tx('الافتراضي', 'Defaults')}</button></div></div></details>;
+}
+function SettingsTab() {
+  const [d, load, err] = useLoad<Record<string, unknown>>('/api/admin/settings');
+  const t: [string, string][] = [['maps', tx('مصادر الخرائط', 'Map sources')], ['routing', tx('مزودو المسارات', 'Routing providers')], ['feeds', tx('الحركة والإغلاقات والطقس', 'Traffic, closures and weather')], ['obstacles', tx('أنواع العوائق', 'Obstacle types')], ['profiles', tx('الأنماط الافتراضية', 'Default profiles')], ['features', tx('الميزات', 'Features')], ['coverage', tx('الميزات حسب التغطية', 'Features by coverage')], ['limits', tx('حدود الاستخدام', 'Usage limits')], ['costs', tx('التكاليف', 'Costs')]];
+  return <div className="stack"><h2>{tx('المصادر والإعدادات', 'Sources and settings')}</h2><Err t={err} />{d && t.map(([k, n]) => <Editor key={k} k={k} title={n} all={d} load={load} />)}</div>;
+}
+function Users({ me }: { me: User }) {
+  const [d, load, err] = useLoad<User[]>('/api/admin/users'), [bad, setBad] = useState('');
+  const put = (u: User, p: Partial<{ role: string; disabled: boolean }>) => void api('PATCH', `/api/admin/users/${u.id}`, { role: u.role, disabled: !!u.disabled, ...p }).then(load).catch((e) => setBad(errText(e)));
+  return <div className="stack"><h2>{tx('المستخدمون والأدوار', 'Users and roles')}</h2><Err t={err || bad} />{d && <Table head={[tx('البريد', 'Email'), tx('الدور', 'Role'), tx('الحالة', 'Status')]}>{d.map((u) => <tr key={u.id}><td><span className="ltr">{u.email}</span><small className="ltr">{when(u.createdAt!)}</small></td><td><select className="input" aria-label={tx('الدور', 'Role')} disabled={u.id === me.id} value={u.role} onChange={(e) => put(u, { role: e.target.value })}><option value="user">{tx('مستخدم', 'User')}</option><option value="reviewer">{tx('مراجع', 'Reviewer')}</option><option value="admin">{tx('مدير', 'Admin')}</option></select></td><td>{u.id === me.id ? tx('أنت', 'You') : <button className="btn" onClick={() => put(u, { disabled: !u.disabled })}>{u.disabled ? tx('فعّل', 'Enable') : tx('أوقف', 'Disable')}</button>}</td></tr>)}</Table>}</div>;
+}
+function Logs() {
+  const [e, , e1] = useLoad<{ at: number; path: string; code: string; message: string }[]>('/api/admin/errors'), [a, , e2] = useLoad<{ at: number; email: string; action: string; detail: string }[]>('/api/admin/audit');
+  return <div className="stack lg"><Err t={e1 || e2} /><section className="stack"><h2>{tx('الأخطاء', 'Errors')}</h2>{e?.length ? <Table head={[tx('الوقت', 'Time'), tx('المسار', 'Path'), tx('الخطأ', 'Error')]}>{e.map((x, i) => <tr key={i}><td className="ltr">{when(x.at)}</td><td className="ltr">{x.path}</td><td>{x.code}<small>{x.message}</small></td></tr>)}</Table> : <div className="msg good">{tx('لا أخطاء مسجلة.', 'No errors recorded.')}</div>}</section>
+    <section className="stack"><h2>{tx('سجل الإدارة', 'Admin log')}</h2>{a?.length ? <Table head={[tx('الوقت', 'Time'), tx('المستخدم', 'User'), tx('الإجراء', 'Action')]}>{a.map((x, i) => <tr key={i}><td className="ltr">{when(x.at)}</td><td className="ltr">{x.email}</td><td className="ltr">{x.action} {x.detail}</td></tr>)}</Table> : <div className="msg">{tx('لا إجراءات بعد.', 'Nothing yet.')}</div>}</section></div>;
+}
+
+function SignIn({ done }: { done: (u: User) => void }) {
+  const [mode, setMode] = useState<'login' | 'setup'>('login'), [f, setF] = useState({ email: '', password: '', token: '' }), [err, setErr] = useState('');
+  const go = async () => { setErr(''); try { const r = await api<{ user: User }>('POST', `/api/auth/${mode === 'login' ? 'login' : 'register'}`, { email: f.email, password: f.password, ...(mode === 'setup' ? { setupToken: f.token } : {}) }); done(r.user); } catch (e) { setErr(errText(e)); } };
+  return <form className="signin box stack" onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{tx('إدارة سين | المسار', 'SEEN Route admin')}</h2><Seg label={tx('الدخول', 'Access')} value={mode} onPick={setMode} options={[{ v: 'login', t: tx('دخول', 'Sign in') }, { v: 'setup', t: tx('أول مدير', 'First admin') }]} />
+    <Field label={tx('البريد الإلكتروني', 'Email')}><input className="input" type="email" dir="ltr" required autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field><Field label={tx('كلمة المرور', 'Password')}><input className="input" type="password" dir="ltr" required autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+    {mode === 'setup' && <Field label={tx('رمز التهيئة (من إعدادات الخادم)', 'Setup token (from the server secrets)')}><input className="input" type="password" dir="ltr" required value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></Field>}<Err t={err} /><button className="btn main">{mode === 'login' ? tx('ادخل', 'Sign in') : tx('أنشئ حساب المدير', 'Create admin')}</button></form>;
+}
+function Admin() {
+  const [u, setU] = useState<User | null | undefined>(undefined), [tab, setTab] = useState('overview'), lang = useStore((s) => s.settings.lang);
+  useEffect(() => { void api<{ user: User | null }>('GET', '/api/me').then((r) => setU(r.user)).catch(() => setU(null)); }, []);
+  useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; const dark = get().settings.theme === 'dark' || (get().settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [lang]);
+  if (u === undefined) return null;
+  if (!u) return <main className="admin"><SignIn done={setU} /></main>;
+  const out = () => void api('POST', '/api/auth/logout', {}).finally(() => setU(null));
+  if (u.role === 'user') return <main className="admin"><div className="msg bad">{tx('هذا الحساب لا يملك صلاحية الإدارة.', 'This account has no admin access.')} <button className="btn" onClick={out}>{tx('خروج', 'Sign out')}</button></div></main>;
+  const tabs: [string, string][] = [...(u.role === 'admin' || u.role === 'reviewer' ? [['overview', tx('الحالة', 'Status')], ['reports', tx('البلاغات', 'Reports')]] as [string, string][] : []), ...(u.role === 'admin' ? [['settings', tx('الإعدادات', 'Settings')], ['users', tx('المستخدمون', 'Users')], ['logs', tx('السجلات', 'Logs')]] as [string, string][] : [])];
+  return <main className="admin"><header><h1>{tx('إدارة سين | المسار', 'SEEN Route admin')}</h1><button className="btn" onClick={() => setSettings({ lang: lang === 'ar' ? 'en' : 'ar' })}>{lang === 'ar' ? 'English' : 'العربية'}</button><a className="btn" href="/">{tx('التطبيق', 'App')}</a><button className="btn" onClick={out}>{tx('خروج', 'Sign out')}</button></header>
+    <nav className="chips scroll" aria-label={tx('الأقسام', 'Sections')}>{tabs.map(([k, t]) => <button key={k} className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>)}</nav>
+    {tab === 'overview' ? <Overview /> : tab === 'reports' ? <Reports /> : tab === 'settings' ? <SettingsTab /> : tab === 'users' ? <Users me={u} /> : <Logs />}</main>;
+}
+void reload().catch(() => {}).then(() => createRoot(document.getElementById('root')!).render(<Root />));
+const Root = () => { const l = useStore((s) => s.settings.lang); return <Admin key={l} />; };
