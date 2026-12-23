@@ -48,7 +48,8 @@ export function findFeatures(path: EnginePath, segs: Segment[], nodes: RoadNode[
       else { cur = { type, from: s.from, to: s.to, at: at(Math.floor((s.from + s.to) / 2)), lengthM: s.meters, alongM: cum[s.from]! }; out.push(cur); }
     }
   };
-  runs('bridge', (a) => val(a, 'road_environment') === 'BRIDGE');
+  runs('bridge', (a) => PREF.bridges.isBad!(a, params));
+  runs('smallBridge', (a) => PREF.smallBridges.isBad!(a, params));
   runs('tunnel', (a) => val(a, 'road_environment') === 'TUNNEL');
   runs('ferry', (a) => val(a, 'road_environment') === 'FERRY');
   runs('dirt', (a) => PREF.dirt.isBad!(a, params) || PREF.sand.isBad!(a, params));
@@ -86,6 +87,15 @@ export function findFeatures(path: EnginePath, segs: Segment[], nodes: RoadNode[
     if (n.type === 'signal') { if (n.alongM - lastSignal > 60) add('signal'); lastSignal = n.alongM; }
     else if (n.type === 'bump') { if (n.alongM - lastBump > 8) add('bump'); lastBump = n.alongM; }
     else if (n.type === 'barrier') add('barrier');
+  }
+  // recorded facts of bridges and tunnels; a run made of several map parts takes them from its longest part
+  const isSmall = (s: string) => /(^|;)small=1/.test(s);
+  for (const n of nodes ?? []) {
+    if (n.type !== 'bridge' && n.type !== 'tunnel') continue;
+    const type = n.type === 'tunnel' ? 'tunnel' : isSmall(n.subtype) ? 'smallBridge' : 'bridge';
+    const f = out.find((x) => x.type === type && n.alongM >= x.alongM - 5 && n.alongM <= x.alongM + x.lengthM + 5); if (!f) continue;
+    const facts = Object.fromEntries(n.subtype.split(';').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]).filter(([k]) => k));
+    if (!f.facts || Number(facts.len) > Number(f.facts.len)) { f.facts = facts; f.label = facts.name || undefined; }
   }
   return out.sort((a, b) => a.alongM - b.alongM);
 }
@@ -134,7 +144,8 @@ export function analyze(path: EnginePath, profile: DrivingProfile, nodes: RoadNo
   for (const d of PREFS) {
     const level = profile.levels[d.id] ?? 'allow';
     if (level === 'allow' || !d.ev.length || (d.id === 'steep' && !elevationAvailable)) continue;
-    const w = level === 'forbid' ? 3 : 1;
+    const structure = !!d.enter && !!d.soft; // bridges and tunnels: each single one matters, however short it is
+    const w = level === 'forbid' || structure ? 3 : 1;
     let bad = 0, unk = 0, hits = 0, prevBad = false;
     for (const s of segs) {
       const mid = (cum[s.from]! + cum[s.to]!) / 2;
@@ -146,7 +157,7 @@ export function analyze(path: EnginePath, profile: DrivingProfile, nodes: RoadNo
     }
     if (d.turn && d.feature) hits += features.filter((f) => f.type === d.feature).length;
     const countBased = !!d.addSec && !d.soft || !!d.turn;
-    const exposure = countBased ? Math.min(1, hits / Math.max(4, c.km)) : Math.min(1, Math.sqrt(bad / total));
+    const exposure = structure ? (hits ? Math.min(1, 0.4 + 0.15 * hits) : 0) : countBased ? Math.min(1, hits / Math.max(4, c.km)) : Math.min(1, Math.sqrt(bad / total));
     if (bad > 0 || hits > 0) violations.push({ pref: d.id, meters: Math.round(bad), count: hits });
     if (unk > 0) unknowns.push({ pref: d.id, share: Math.min(1, unk / total) });
     weightSum += w; scoreSum += w * (1 - exposure); confSum += w * (1 - Math.min(1, unk / total));
@@ -156,6 +167,7 @@ export function analyze(path: EnginePath, profile: DrivingProfile, nodes: RoadNo
   const analysis: Analysis = {
     metrics: {
       bridges: counted(count('bridge'), 'noneRecorded'),
+      smallBridges: counted(count('smallBridge'), 'noneRecorded'),
       tunnels: counted(tunnels.length, 'noneRecorded'),
       tunnelLengthM: tunnels.length ? measured(Math.round(tunnels.reduce((n, t) => n + t.lengthM, 0)), null) : { value: null, state: 'noneRecorded', coverage: null },
       bumps: nodes ? counted(count('bump'), 'unknown') : UNKNOWN,

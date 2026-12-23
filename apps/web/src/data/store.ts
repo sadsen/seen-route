@@ -23,12 +23,14 @@ export interface Settings {
   autoSync: boolean; vehicleId: string; defaultProfileId: string; onboarded: boolean; useVehicle: boolean; dismissed: string[];
 }
 export type Panel = 'home' | 'route' | 'analysis' | 'prefs' | 'saved' | 'assistant' | 'more' | 'point' | 'draw' | 'exclusions' | 'vehicles' | 'profiles' | 'trips' | 'along' | 'loop' | 'settings' | 'offline' | 'account' | 'layers' | 'report' | 'rate' | 'entrance' | 'about';
+/** A field of the directions box: the start, the destination, an extra stop, or the stop at an index. */
+export type Slot = 'start' | 'end' | 'via' | number;
 export interface PointPick { point: LngLat; name?: string; id?: string; kind?: string }
 export interface State {
   ready: boolean; online: boolean; config: AppConfig | null; settings: Settings; draft: DrivingProfile; draftDirty: boolean;
   items: { [K in Kind]: Collections[K][] };
   panel: Panel; sheet: 'peek' | 'half' | 'full'; picked: PointPick | null; toast: { text: string; tone: 'info' | 'bad'; action?: { label: string; run: () => void } } | null;
-  stops: Stop[]; departAt: string | null; planning: boolean; plan: PlanResult | null; planError: string | null; routeId: string | null; locked: boolean; stale: boolean; highlight: FeatureType | null;
+  stops: Stop[]; needStart: boolean; locating: boolean; pickFor: Slot | null; departAt: string | null; planning: boolean; plan: PlanResult | null; planError: string | null; routeId: string | null; locked: boolean; stale: boolean; highlight: FeatureType | null;
   undo: { stops: Stop[]; draft: DrivingProfile }[]; loop: { minutes?: number; km?: number; heading?: number; seed: number } | null;
   along: import('@seen/core').Place[]; draw: { mode: 'polygon' | 'circle'; points: LngLat[]; radius: number } | null;
   nav: { simulate: boolean; startedAt: number } | null; me: import('@seen/core').Fix | null; user: { id: string; email: string; name: string; role: string } | null; view: { center: LngLat; zoom: number };
@@ -38,7 +40,7 @@ const emptyItems = (): State['items'] => ({ place: [], route: [], profile: [], v
 export const RIYADH: LngLat = [46.6753, 24.7136];
 let state: State = {
   ready: false, online: navigator.onLine, config: null, settings: DEFAULT_SETTINGS, draft: DEFAULT_PROFILES[0]!, draftDirty: false, items: emptyItems(), panel: 'home', sheet: 'half', picked: null, toast: null,
-  stops: [], departAt: null, planning: false, plan: null, planError: null, routeId: null, locked: false, stale: false, highlight: null, undo: [], loop: null, along: [], draw: null, nav: null, me: null, user: null, view: { center: RIYADH, zoom: 11 },
+  stops: [], needStart: false, locating: false, pickFor: null, departAt: null, planning: false, plan: null, planError: null, routeId: null, locked: false, stale: false, highlight: null, undo: [], loop: null, along: [], draw: null, nav: null, me: null, user: null, view: { center: RIYADH, zoom: 11 },
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -64,7 +66,7 @@ export function setSettings(p: Partial<Settings>) { set((s) => ({ settings: { ..
 let t: ReturnType<typeof setTimeout> | undefined;
 /** `now` for choices the user just made; the rest (map moves) is written at most every 250 ms. */
 export function persistSession(now = false) {
-  const write = () => { clearTimeout(t); t = undefined; const s = state; return db.putItem({ kind: 'session', id: 'main', updatedAt: Date.now(), data: { settings: s.settings, draft: s.draft, draftDirty: s.draftDirty, stops: s.stops, plan: s.plan, routeId: s.routeId, locked: s.locked, view: s.settings.history ? s.view : undefined } }).catch(() => {}); };
+  const write = () => { clearTimeout(t); t = undefined; const s = state; return db.putItem({ kind: 'session', id: 'main', updatedAt: Date.now(), data: { settings: s.settings, draft: s.draft, draftDirty: s.draftDirty, stops: s.needStart ? [] : s.stops, plan: s.plan, routeId: s.routeId, locked: s.locked, view: s.settings.history ? s.view : undefined } }).catch(() => {}); };
   if (now) return write();
   t ??= setTimeout(write, 250);
 }

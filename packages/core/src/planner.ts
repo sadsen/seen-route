@@ -8,6 +8,8 @@ import { DEFAULT_PARAMS, PREF, PREFS } from './prefs.ts';
 export function budgetLimitMs(b: Budget, fastestMs: number): number {
   return b.kind === 'none' ? Infinity : b.kind === 'minutes' ? fastestMs + b.value * 60000 : fastestMs * (1 + b.value / 100);
 }
+/** Avoided things a driver wants to be rid of completely, most important first: when they cannot all be kept out, the last ones give way first. */
+const KEEP_OUT: PrefId[] = ['bridges', 'elevatedBridges', 'tunnels', 'motorways', 'tolls', 'ferries', 'flood', 'smallBridges'];
 const isMiss = (e: unknown) => e instanceof EngineError && (e.code === 'NO_ROUTE' || e.code === 'POINT_NOT_FOUND');
 const T = (ar: string, en: string): Text => ({ ar, en });
 
@@ -30,30 +32,44 @@ export async function planRoute(engine: RoutingEngine & Partial<PlacesProvider>,
   const fastest = base?.paths[0] ?? null;
   if (!first) return { status: 'infeasible', routes: [], relaxations: await diagnose(engine, req, full, fastest), unavailable, notes, data: meta };
 
+  const wish = await keepOut(engine, query, full, p, exclusions, first.paths[0]!, caps);
+
   // How much of the soft preferences fits into the time budget? Bisection on their strength.
-  let best = first.paths[0]!, strength = 1, status: PlanResult['status'] = 'ok';
+  const scaled = async (cost: CostPlan, top: EnginePath, floor: EnginePath, max: number) => {
+    let path = floor, strength = 0;
+    if (top.timeMs <= max) return { path: top, strength: 1 };
+    for (let i = 0, lo = 0, hi = 1; i < 5; i++) {
+      const mid = (lo + hi) / 2, r = (await engine.route(query({ ...cost, strength: mid }))).paths[0]!;
+      if (r.timeMs <= max) { lo = mid; path = r; strength = mid; } else hi = mid;
+    }
+    return { path, strength };
+  };
+  // Keeping things out may cost any amount of time, but the remaining comfort preferences only the budget on top of that.
+  if (wish) {
+    const floor = (await engine.route(query({ ...wish.cost, strength: 0 }))).paths[0]!;
+    const w = await scaled(wish.cost, wish.path, floor, budgetLimitMs(p.budget, floor.timeMs) + 500);
+    wish.path = w.path; wish.cost = { ...wish.cost, strength: w.strength };
+  }
+  let best = wish?.path ?? first.paths[0]!, strength = wish?.cost.strength ?? 1, status: PlanResult['status'] = 'ok';
   const limit = fastest ? budgetLimitMs(p.budget, fastest.timeMs) + 500 : Infinity;
   if (best.timeMs > limit) {
     const hard = (await engine.route(query({ ...full, strength: 0 }))).paths[0]!;
     if (hard.timeMs > limit) { status = 'overBudget'; best = hard; strength = 0; }
-    else {
-      best = hard; strength = 0;
-      let lo = 0, hi = 1;
-      for (let i = 0; i < 5; i++) {
-        const mid = (lo + hi) / 2, r = (await engine.route(query({ ...full, strength: mid }))).paths[0]!;
-        if (r.timeMs <= limit) { lo = mid; best = r; strength = mid; } else hi = mid;
-      }
-    }
+    else ({ path: best, strength } = await scaled(full, first.paths[0]!, hard, limit));
   }
 
   const list: { path: EnginePath; role: Route['role'] }[] = [{ path: best, role: 'preferred' }];
+  const beyond = wish && wish.path !== best && !alike(wish.path, best, 0.98) ? wish.path : null;
+  if (beyond) list[0] = { path: beyond, role: 'full' };
   if (req.alternatives !== false && req.stops.length === 2 && req.stops.every((s) => !s.via)) {
-    const alt = await optional(query({ ...full, strength }, { alternatives: 3 }));
-    for (const path of alt?.paths ?? []) if (path.timeMs <= limit && list.every((l) => overlap(path, l.path) < 0.9)) list.push({ path, role: 'alternative' });
+    // alternatives keep the same things out as the route they stand in for, and must be visibly different roads
+    const cost = wish ? wish.cost : { ...full, strength }, cap = beyond ? beyond.timeMs * 1.3 : limit;
+    const [short, alt] = await Promise.all([wish ? optional(query({ ...cost, goal: 'shortest', strength: 1, levels: onlyBans(cost.levels) })) : null, optional(query(cost, { alternatives: 3 }))]);
+    for (const path of [...(short?.paths ?? []), ...(alt?.paths ?? [])]) if (path.timeMs <= cap && list.length < 3 && list.every((l) => !alike(path, l.path, 0.7)) && !alike(path, best, 0.7)) list.push({ path, role: 'alternative' });
   }
+  if (beyond) list.push({ path: best, role: 'preferred' });
   if (fastest) {
-    const same = list.findIndex((l) => overlap(fastest, l.path) > 0.98 && Math.abs(fastest.timeMs - l.path.timeMs) < 5000);
-    if (same < 0) list.push({ path: fastest, role: 'fastest' });
+    if (!list.some((l) => alike(fastest, l.path, 0.85) && Math.abs(fastest.timeMs - l.path.timeMs) < 120000)) list.push({ path: fastest, role: 'fastest' });
   }
   const routes: Route[] = [];
   for (const [i, l] of list.entries()) {
@@ -66,9 +82,40 @@ export async function planRoute(engine: RoutingEngine & Partial<PlacesProvider>,
   }
   snapNotes(req.stops, best, notes);
   if (!routes.some((r) => r.role === 'preferred')) return { status: 'infeasible', routes, relaxations: await diagnose(engine, req, full, fastest), unavailable, notes, data: meta };
-  if (strength < 1 && status === 'ok') notes.push(T(`خُففت التفضيلات المرنة إلى ${Math.round(strength * 100)}% لتبقى الرحلة ضمن الوقت الإضافي المحدد. القيود الممنوعة لم تتغير.`, `Soft preferences were scaled to ${Math.round(strength * 100)}% to stay within your extra time. Forbidden items were not touched.`));
+  if (strength < 1 && status === 'ok') notes.push(T('في المسار «ضمن حد الوقت» خُففت التفضيلات المرنة ليبقى ضمن الوقت الإضافي المحدد. القيود الممنوعة لم تتغير.', 'In the “within your time limit” route, soft preferences were relaxed to stay within your extra time. Forbidden items were not touched.'));
   if (status === 'overBudget') notes.push(T('الالتزام بالقيود الممنوعة وحدها يتجاوز الوقت الإضافي الذي حددته.', 'Your forbidden items alone need more extra time than you allowed.'));
-  return { status, routes, relaxations: [], unavailable, notes, data: meta };
+  return { status, routes, relaxations: [], unmet: wish?.unmet.length ? wish.unmet : undefined, unavailable, notes, data: meta };
+}
+const onlyBans = (levels: CostPlan['levels']): CostPlan['levels'] => Object.fromEntries(Object.entries(levels).filter(([, l]) => l === 'forbid'));
+/** Same roads for the most part, whichever of the two is longer. */
+const alike = (a: EnginePath, b: EnginePath, share: number) => Math.min(overlap(a, b), overlap(b, a)) > share;
+
+/**
+ * Applies avoidances to the greatest possible extent: first all of them completely, otherwise as many as the road network allows in order of
+ * importance (a small wadi bridge gives way before a flyover does), with as few as possible of the rest.
+ */
+async function keepOut(engine: RoutingEngine, query: (c: CostPlan) => EngineQuery, full: CostPlan, p: DrivingProfile, exclusions: Exclusion[], soft: EnginePath, caps: ReadonlySet<string>): Promise<{ path: EnginePath; cost: CostPlan; unmet: PrefId[] } | null> {
+  const wanted = KEEP_OUT.filter((id) => p.levels[id] === 'avoid' && PREF[id].ev.every((e) => caps.has(e)));
+  if (!wanted.length) return null;
+  const attempt = async (keep: PrefId[]) => {
+    const levels = { ...p.levels, ...Object.fromEntries(keep.map((id) => [id, 'forbid' as const])) };
+    const cost: CostPlan = { ...full, levels, minimize: wanted.filter((id) => !keep.includes(id)) };
+    const path = (await engine.route(query(cost)).catch((e) => { if (isMiss(e)) return null; throw e; }))?.paths[0];
+    // a stop that lies on such a road must not be moved to another one
+    if (!path || path.waypoints.some((w, i) => soft.waypoints[i] && meters(w, soft.waypoints[i]!) > 150) || brokenConstraints(path, { levels, params: p.params }, exclusions).length) return null;
+    return { path, cost };
+  };
+  const all = await attempt(wanted);
+  if (all) return { ...all, unmet: [] };
+  let kept: PrefId[] = [], got: Awaited<ReturnType<typeof attempt>> = null;
+  for (const id of wanted) { const r = await attempt([...kept, id]); if (r) { kept = [...kept, id]; got = r; } }
+  got ??= await attempt([]);
+  return got && { ...got, unmet: wanted.filter((id) => !kept.includes(id)) };
+}
+
+/** The route to select first. A time budget the user set personally wins; a profile's default budget never hides the route that keeps the wishes. */
+export function mainRoute(plan: PlanResult, ownBudget: boolean): Route | undefined {
+  return (ownBudget ? undefined : plan.routes.find((r) => r.role === 'full')) ?? plan.routes.find((r) => r.role === 'preferred') ?? undefined;
 }
 
 export function unavailablePrefs(p: DrivingProfile, caps: ReadonlySet<string>, live = { weather: false, traffic: false }): PrefId[] {

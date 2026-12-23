@@ -11,6 +11,8 @@ export interface CostPlan {
   exclusions: Exclusion[];
   hazards: Hazard[];
   preferredWays?: number[];
+  /** avoided items that could not be kept out entirely: weigh them heavily so that as few as possible remain */
+  minimize?: PrefId[];
 }
 export interface EngineQuery {
   stops: Stop[];

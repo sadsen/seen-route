@@ -14,7 +14,7 @@ describe('compiler', () => {
   });
   it('strength 0 keeps bans and removes soft costs', () => {
     const { model } = compileGraphHopper(plan({ bridges: 'forbid', tunnels: 'avoid', turns: 'avoid' }, 0), [], caps);
-    expect(model.priority).toEqual([{ if: 'road_environment == BRIDGE', multiply_by: '0' }]); expect(model.turn_penalty).toEqual([]);
+    expect(model.priority).toEqual([{ if: 'road_environment == BRIDGE && seen_small_bridge != YES', multiply_by: '0' }]); expect(model.turn_penalty).toEqual([]);
   });
   it('reports unsupported data instead of ignoring it', () => expect(compileGraphHopper(plan({ steep: 'forbid' }), [], new Set()).unsupported).toEqual(['steep']));
 });
@@ -42,6 +42,7 @@ describe('commands', () => {
   it('لا تدخلني داخل الأحياء', () => expect(c('لا تدخلني داخل الأحياء').levels).toEqual({ residential: 'forbid' }));
   it('finds a searched destination and asks for confirmation', () => expect(c('ودني إلى مطار الملك خالد بدون رسوم')).toMatchObject({ destination: { kind: 'search', query: 'مطار الملك خالد' }, levels: { tolls: 'forbid' }, confirm: true }));
   it('English', () => expect(c('take me home without bridges or tunnels, avoid roundabouts')).toMatchObject({ destination: { kind: 'saved', key: 'home' }, levels: { bridges: 'forbid', tunnels: 'forbid', roundabouts: 'avoid' } }));
+  it('الجسور الصغيرة والعبّارات ليست كباري ولا سفنًا', () => { expect(c('تجنب الجسور الصغيرة').levels).toEqual({ smallBridges: 'avoid' }); expect(c('تجنب العبّارات').levels).toEqual({ smallBridges: 'avoid' }); expect(c('بدون كباري').levels).toEqual({ bridges: 'forbid' }); expect(c('avoid ferries').levels).toEqual({ ferries: 'avoid' }); });
   it('conflicts need confirmation; nonsense is empty', () => { expect(c('وصلني على يميني وعلى يساري').conflicts).toHaveLength(1); expect(c('مرحبا كيف الحال').empty).toBe(true); });
   it('external AI output is whitelisted', () => { const r = sanitizeCommand({ levels: { bridges: 'forbid', hack: 'forbid' }, goal: 'fly', route: [[1, 2]], destination: { kind: 'point', lat: 1 } }); expect(r.levels).toEqual({ bridges: 'forbid' }); expect(r.goal).toBeUndefined(); expect(r.destination).toBeUndefined(); expect(r.confirm).toBe(true); });
 });

@@ -1,8 +1,8 @@
 import { ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, Navigation, RotateCw, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { cumulative, meters, Navigator, pointAt, type Fix, type Instruction, type NavState } from '@seen/core';
+import { cumulative, mainRoute, meters, Navigator, pointAt, type Fix, type Instruction, type NavState } from '@seen/core';
 import * as api from '../data/api.ts';
-import { errText, planRequestOf, recordTrip } from '../data/actions.ts';
+import { errText, HERE, ownBudget, planRequestOf, recordTrip } from '../data/actions.ts';
 import { activeRoute, get, persistSession, set, setSettings, toast, tx, useStore } from '../data/store.ts';
 import { map } from '../map/MapView.tsx';
 import { platform } from '../platform/index.ts';
@@ -20,8 +20,8 @@ export function NavOverlay() {
   const reroute = async () => {
     const fix = last.current, e = engine.current; if (!fix || !e) return; setOff('busy');
     try {
-      const s = get(), rest = e.remainingStops(s.stops), stops = [{ point: fix.point, name: tx('موقعي', 'My location'), ...(fix.heading != null && (fix.speedMs ?? 0) > 3 ? { heading: Math.round(fix.heading) } : {}) }, ...(rest.length ? rest : s.stops.slice(-1))];
-      const plan = await api.plan(planRequestOf(stops)), r = plan.routes.find((x) => x.role === 'preferred');
+      const s = get(), rest = e.remainingStops(s.stops), stops = [{ point: fix.point, name: HERE(), ...(fix.heading != null && (fix.speedMs ?? 0) > 3 ? { heading: Math.round(fix.heading) } : {}) }, ...(rest.length ? rest : s.stops.slice(-1))];
+      const plan = await api.plan(planRequestOf(stops)), r = mainRoute(plan, ownBudget(s.draft));
       if (!r) { setOff('fail'); return; }
       set({ stops, plan, routeId: r.id }); void persistSession(); setOff('');
     } catch (x) { setOff('fail'); toast(errText(x), 'bad'); }

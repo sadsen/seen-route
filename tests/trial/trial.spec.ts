@@ -3,9 +3,8 @@ const open = async (page: Page, how: string): Promise<FrameLocator> => { await p
 const watch = (page: Page) => { const bad: string[] = []; page.on('pageerror', (e) => bad.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') bad.push(m.text()); }); page.on('request', (r) => { if (!/^(http:\/\/127\.0\.0\.1:8791|blob:|data:)/.test(r.url())) bad.push(r.url()); }); return bad; };
 const tab = (f: FrameLocator, n: string) => f.locator('.tabs').getByRole('button', { name: n, exact: true });
 async function route(f: FrameLocator) {
-  await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('24.7336, 46.5734'); await f.locator('.row', { hasText: 'إحداثيات' }).click(); await f.getByRole('button', { name: 'ابدأ من هنا' }).click();
-  const add = f.getByRole('button', { name: /أضف/ }).first(); if (await add.isVisible()) await add.click();
-  await f.getByRole('textbox').first().fill('24.7136, 46.6753'); await f.locator('.row', { hasText: 'إحداثيات' }).click();
+  await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('24.7336, 46.5734'); await f.locator('.row', { hasText: 'إحداثيات' }).click(); await expect(f.getByText('بقيت نقطة الانطلاق')).toBeVisible();
+  await f.getByRole('textbox', { name: 'بحث عن نقطة الانطلاق' }).fill('24.7136, 46.6753'); await f.locator('.row', { hasText: 'إحداثيات' }).click();
   await expect(f.locator('.alt').first()).toBeVisible({ timeout: 30000 });
 }
 for (const how of ['/frame', '/opaque']) {
@@ -19,6 +18,13 @@ for (const how of ['/frame', '/opaque']) {
     expect(bad).toEqual([]);
   });
 }
+test('Al Mahdiyah to Diriyah without bridges and tunnels goes through Wadi Hanifa', async ({ page }) => {
+  const bad = watch(page), f = await open(page, '/frame');
+  await tab(f, 'التفضيلات').click(); for (const id of ['bridges', 'tunnels']) await f.locator(`[data-pref=${id}]`).getByRole('radio', { name: 'يفضل تجنبه', exact: true }).click(); await tab(f, 'الخريطة').click();
+  await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('الدرعية'); await f.locator('.results .row', { hasText: 'منطقة' }).first().click(); await f.getByRole('textbox', { name: 'بحث عن نقطة الانطلاق' }).fill('المهدية'); await f.locator('.results .row', { hasText: 'منطقة' }).first().click();
+  await expect(f.locator('.alt[data-role=full]')).toHaveAttribute('aria-checked', 'true', { timeout: 30000 }); await expect(f.getByTestId('small-bridges')).toBeVisible(); await expect(f.getByTestId('structures')).toContainText('وادي حنيفة'); await page.waitForTimeout(3500); await page.screenshot({ path: 'test-report/trial-wadi.png' });
+  await f.getByTestId('structures').scrollIntoViewIfNeeded(); await page.screenshot({ path: 'test-report/trial-wadi-bridge.png' }); expect(bad).toEqual([]);
+});
 test('search and trial note', async ({ page }) => {
   const bad = watch(page), f = await open(page, '/frame');
   await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('المملكة'); await expect(f.locator('.sheet-body .row').filter({ hasText: 'المملكة' }).first()).toBeVisible(); await page.screenshot({ path: 'test-report/trial-search.png' });
@@ -27,8 +33,8 @@ test('search and trial note', async ({ page }) => {
 });
 test('a stop outside Riyadh is explained, and a loop works', async ({ page }) => {
   const bad = watch(page), f = await open(page, '/frame');
-  await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('24.7336, 46.5734'); await f.locator('.row', { hasText: 'إحداثيات' }).click(); await f.getByRole('button', { name: 'ابدأ من هنا' }).click(); await f.getByRole('button', { name: /أضف/ }).first().click();
-  await f.getByRole('textbox').first().fill('21.4225, 39.8262'); await f.locator('.row', { hasText: 'إحداثيات' }).click(); await expect(f.getByRole('alert')).toContainText('نسخة التجربة تغطي الرياض فقط');
+  await f.getByRole('textbox', { name: 'بحث عن وجهة' }).fill('24.7336, 46.5734'); await f.locator('.row', { hasText: 'إحداثيات' }).click(); 
+  await f.getByRole('textbox', { name: 'بحث عن نقطة الانطلاق' }).fill('21.4225, 39.8262'); await f.locator('.row', { hasText: 'إحداثيات' }).click(); await expect(f.getByRole('alert')).toContainText('نسخة التجربة تغطي الرياض فقط');
   await tab(f, 'المساعد').click(); await f.getByRole('textbox').first().fill('أبي جولة 40 دقيقة'); await f.getByRole('button', { name: 'نفّذ' }).click(); await page.waitForTimeout(2500); await page.screenshot({ path: 'test-report/trial-loop.png' });
   expect(bad).toEqual([]);
 });

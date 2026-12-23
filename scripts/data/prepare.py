@@ -4,9 +4,10 @@
     prepare.py <in.osm.pbf> <outdir>
 
 Writes  roads.osm.pbf  highways/ferries + their nodes + turn restrictions, with one derived tag
-                       (seen:uturn=yes on short one-way connectors that reverse the direction of travel)
+                       (seen:uturn=yes on short one-way connectors that reverse the direction of travel,
+                       seen:smallbridge=yes on short bridges that pass over no road or railway, e.g. wadi crossings)
         places.tsv     id kind lat lon weight name name_ar name_en detail   (search + POIs)
-        nodes.tsv      type subtype lat lon way_ids                         (signals, bumps, barriers ...)
+        nodes.tsv      type subtype lat lon way_ids                         (signals, bumps, barriers ...; bridge/tunnel rows carry recorded facts)
 Everything is ODbL (c) OpenStreetMap contributors.
 """
 import math, os, subprocess, sys
@@ -64,7 +65,53 @@ for w in osmium.FileProcessor(tmp_roads).with_locations():
         if i < len(pts) - 1: dep.setdefault(ref, []).append(bearing(c, pts[i + 1][1]))
 uturn = {wid for wid, a, b in cand if a in arr and b in dep and any(angdiff(x, y) > 150 for x in arr[a] for y in dep[b])}
 
+# --- pass 2: what does every bridge pass over? Small = short, on an ordinary road, one level up, and no road or railway below ---
+SMALL_M, BIG_ROADS = 130, {"motorway", "motorway_link", "trunk", "trunk_link"}
+RAILS = {"rail", "light_rail", "subway", "tram", "narrow_gauge"}
+tmp_under = P("tmp-under.osm.pbf")
+run("tags-filter", src, "w/highway", "w/waterway", "w/natural=water", "w/railway", "-o", tmp_under)
+def on(t, k): return t.get(k, "no") not in ("no", "culvert")
+def layer(t):
+    try: return int(float(t["layer"])) if "layer" in t else 1 if on(t, "bridge") else -1 if on(t, "tunnel") else 0
+    except ValueError: return 0
+def cells(a, b):
+    x0, x1 = sorted((int(a[0] * 400), int(b[0] * 400))); y0, y1 = sorted((int(a[1] * 400), int(b[1] * 400)))
+    return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+def crosses(a, b, c, d):
+    o = lambda p, q, r: (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
+built, near = {}, {}     # bridges and tunnels; grid cell -> bridge segments
+for w in osmium.FileProcessor(tmp_roads).with_locations():
+    if not w.is_way() or not (on(w.tags, "bridge") or on(w.tags, "tunnel")) or w.tags.get("highway", "footway") in NOT_CAR: continue
+    pts = [(n.location.lon, n.location.lat) for n in w.nodes if n.location.valid()]
+    if len(pts) < 2: continue
+    built[w.id] = {"t": dict(w.tags), "pts": pts, "len": sum(dist(a, b) for a, b in zip(pts, pts[1:])), "over": {}}
+    if on(w.tags, "bridge"):
+        for a, b in zip(pts, pts[1:]):
+            for c in cells(a, b): near.setdefault(c, []).append((w.id, a, b))
+for w in osmium.FileProcessor(tmp_under).with_locations():
+    if not w.is_way(): continue
+    t = w.tags; hw = t.get("highway")
+    kind = "road" if hw and hw not in NOT_CAR else "rail" if t.get("railway") in RAILS else "water" if "waterway" in t or t.get("natural") == "water" else None
+    if not kind: continue
+    pts, l = [(n.location.lon, n.location.lat) for n in w.nodes if n.location.valid()], layer(t)
+    for a, b in zip(pts, pts[1:]):
+        for c in cells(a, b):
+            for wid, p, q in near.get(c, ()):
+                if wid != w.id and (kind == "water" or l < layer(built[wid]["t"])) and crosses(p, q, a, b): built[wid]["over"].setdefault(kind, t.get("name", ""))
+small = {i for i, b in built.items() if on(b["t"], "bridge") and not {"road", "rail"} & b["over"].keys() and b["len"] <= SMALL_M and layer(b["t"]) <= 1 and b["t"]["bridge"] != "viaduct"
+         and b["t"]["highway"] not in BIG_ROADS}
+def facts(i, b):
+    t, over = b["t"], next((k for k in ("road", "rail", "water") if k in b["over"]), "")
+    d = {"len": round(b["len"]), "small": "1" if i in small else "", "over": over, "overName": b["over"].get(over, ""), "layer": t.get("layer", ""), "height": t.get("height", ""), "width": t.get("width", ""), "lanes": t.get("lanes", ""),
+         "maxheight": t.get("maxheight", ""), "maxweight": t.get("maxweight", ""), "maxspeed": t.get("maxspeed", ""), "name": t.get("bridge:name") or t.get("tunnel:name") or t.get("name", ""), "surface": t.get("surface", "")}
+    return ";".join(f"{k}={str(v).replace(';', ',').replace(chr(9), ' ')}" for k, v in d.items() if v not in ("", None))
+print("bridges", sum(on(b["t"], "bridge") for b in built.values()), "small", len(small), flush=True)
+
 with open(P("nodes.tsv"), "w") as f:
+    for i, b in built.items():
+        lo, la = b["pts"][len(b["pts"]) // 2] if len(b["pts"]) > 2 else ((b["pts"][0][0] + b["pts"][1][0]) / 2, (b["pts"][0][1] + b["pts"][1][1]) / 2)
+        f.write(f"{'bridge' if on(b['t'], 'bridge') else 'tunnel'}\t{facts(i, b)}\t{la:.7f}\t{lo:.7f}\t{i}\n")
     for nid, (k, s, la, lo) in interesting.items():
         if nid in node_ways:
             f.write(f"{k}\t{s}\t{la:.7f}\t{lo:.7f}\t{','.join(map(str, node_ways[nid]))}\n")
@@ -76,8 +123,10 @@ header = reader.header(); reader.close()
 if newest and not header.get("osmosis_replication_timestamp", ""): header.set("osmosis_replication_timestamp", newest.strftime("%Y-%m-%dT%H:%M:%SZ"))
 with osmium.SimpleWriter(P("roads.osm.pbf"), header=header) as wr:
     for o in osmium.FileProcessor(tmp_roads):
-        if o.is_way() and o.id in uturn:
-            t = dict(o.tags); t["seen:uturn"] = "yes"
+        if o.is_way() and (o.id in uturn or o.id in small):
+            t = dict(o.tags)
+            if o.id in uturn: t["seen:uturn"] = "yes"
+            if o.id in small: t["seen:smallbridge"] = "yes"
             wr.add(o.replace(tags=t))
         else:
             wr.add(o)
@@ -152,4 +201,4 @@ with open(P("places.tsv"), "w") as f:
         if c[0] != "address" and c[0] not in KEEP_UNNAMED and not (t.get("name") or t.get("name:ar") or t.get("name:en")): continue
         done.add(pid); emit(pid, c[0], la, lo, c[1], t, detail(t))
 print("places", n_places, counts)
-os.remove(tmp_roads); os.remove(tmp_poi)
+os.remove(tmp_roads); os.remove(tmp_poi); os.remove(tmp_under)

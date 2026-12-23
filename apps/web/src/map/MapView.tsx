@@ -5,7 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { bboxOf, circle, cumulative, meters, project, type LngLat, type Route } from '@seen/core';
 import { reportsIn } from '../data/api.ts';
-import { dragRoute, setStops } from '../data/actions.ts';
+import { dragRoute, fillSlot, setStops } from '../data/actions.ts';
 import { activeRoute, get, persistSession, set, tx, useStore } from '../data/store.ts';
 import { buildStyle } from './style.ts';
 import { registerTiles, setArchive } from './tiles.ts';
@@ -81,7 +81,7 @@ const isNight = (t: string) => t === 'dark' || (t === 'auto' && matchMedia('(pre
 export default function MapView() {
   const el = useRef<HTMLDivElement>(null), markers = useRef<Marker[]>([]), meMarker = useRef<Marker | null>(null);
   const basemap = useStore((s) => s.settings.basemap), theme = useStore((s) => s.settings.theme), threeD = useStore((s) => s.settings.threeD), lang = useStore((s) => s.settings.lang), config = useStore((s) => s.config);
-  const plan = useStore((s) => s.plan), routeId = useStore((s) => s.routeId), stops = useStore((s) => s.stops), picked = useStore((s) => s.picked), items = useStore((s) => s.items), draw = useStore((s) => s.draw), highlight = useStore((s) => s.highlight), along = useStore((s) => s.along), nav = useStore((s) => s.nav), me = useStore((s) => s.me), showReports = useStore((s) => s.settings.showReports), showExplored = useStore((s) => s.settings.showExplored);
+  const plan = useStore((s) => s.plan), routeId = useStore((s) => s.routeId), stops = useStore((s) => s.stops), picked = useStore((s) => s.picked), items = useStore((s) => s.items), draw = useStore((s) => s.draw), highlight = useStore((s) => s.highlight), along = useStore((s) => s.along), nav = useStore((s) => s.nav), needStart = useStore((s) => s.needStart), me = useStore((s) => s.me), showReports = useStore((s) => s.settings.showReports), showExplored = useStore((s) => s.settings.showExplored);
 
   useEffect(() => {
     const s0 = get();
@@ -93,13 +93,14 @@ export default function MapView() {
     m.on('moveend', () => { const c = m.getCenter(); set({ view: { center: [c.lng, c.lat], zoom: m.getZoom() } }); if (get().settings.history) void persistSession(); void loadReports(); });
     m.on('rotate', () => document.documentElement.style.setProperty('--bearing', `${-m.getBearing()}deg`));
 
-    const pick = (p: LngLat) => { if (!get().nav) { navigator.vibrate?.(12); set({ picked: { point: p }, panel: 'point', sheet: 'half' }); } };
+    const pick = (p: LngLat) => { if (get().pickFor !== null) return fillSlot(get().pickFor!, { point: p, name: tx('نقطة على الخريطة', 'Point on map') }); if (!get().nav) { navigator.vibrate?.(12); set({ picked: { point: p }, panel: 'point', sheet: 'half' }); } };
     m.on('contextmenu', (e) => pick([e.lngLat.lng, e.lngLat.lat]));
     m.on('click', (e) => {
       const s = get(), p: LngLat = [e.lngLat.lng, e.lngLat.lat];
       if (s.draw) return set({ draw: { ...s.draw, points: s.draw.mode === 'circle' ? [p] : [...s.draw.points, p] } });
       if (s.nav) return;
       const near: [[number, number], [number, number]] = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
+      if (s.pickFor !== null) { const at = m.queryRenderedFeatures(near, { layers: ['t-poi'].filter((l) => m.getLayer(l)) })[0]; return fillSlot(s.pickFor, { point: p, name: String(at?.properties.name ?? '') || tx('نقطة على الخريطة', 'Point on map') }); }
       const hit = m.queryRenderedFeatures(near, { layers: ['pts', 'alts'].filter((l) => m.getLayer(l)) })[0];
       if (hit?.layer.id === 'alts') return set({ routeId: String(hit.properties.id) });
       if (hit) { const [lon, lat] = (hit.geometry as GeoJSON.Point).coordinates as LngLat, id = String(hit.properties.id); const rec = [...s.items.place, ...s.items.entrance.map((x) => ({ id: x.id, name: `${x.facility} — ${x.gate}` })), ...s.along].find((x) => x.id === id); return set({ picked: { point: [lon, lat], name: rec?.name, id, kind: String(hit.properties.t) }, panel: 'point', sheet: 'half' }); }
@@ -143,13 +144,14 @@ export default function MapView() {
   useEffect(() => { const r = activeRoute(get()); if (r && !get().nav) fit(r.points); }, [plan]);
   useEffect(() => { if (highlight) { const r = activeRoute(get()); const f = r?.features.filter((x) => x.type === highlight) ?? []; if (f.length) fit(f.map((x) => x.at), 15); } }, [highlight]);
   useEffect(() => { if (picked) fly(picked.point, 14); }, [picked]);
+  useEffect(() => { if (needStart && stops[0]) fly(stops[0].point, 13); }, [needStart, stops]);
 
   useEffect(() => {
     markers.current.forEach((x) => x.remove());
     if (!map) return;
     let n = 0;
     markers.current = (nav ? stops.slice(-1) : stops).map((s) => {
-      const i = stops.indexOf(s), last = i === stops.length - 1 && i > 0, d = document.createElement('button');
+      const i = stops.indexOf(s), last = i === stops.length - 1 && (i > 0 || needStart), d = document.createElement('button');
       d.type = 'button'; d.className = `stop-pin ${s.via ? 'via' : last ? 'end' : i === 0 ? 'start' : ''}`; d.textContent = s.via ? '' : last ? '◆' : i === 0 ? '●' : String(++n);
       d.setAttribute('aria-label', s.via ? tx('نقطة تشكيل المسار، اضغط لحذفها', 'Shaping point, press to remove') : (s.name ?? tx('نقطة توقف', 'Stop')));
       if (s.via) d.onclick = (e) => { e.stopPropagation(); setStops(get().stops.filter((_, k) => k !== i)); };
@@ -158,7 +160,7 @@ export default function MapView() {
       return k;
     });
     if (picked) { const d = document.createElement('div'); d.className = 'pick-pin'; markers.current.push(new Marker({ element: d, anchor: 'bottom' }).setLngLat(picked.point).addTo(map)); }
-  }, [stops, picked, nav, lang]);
+  }, [stops, needStart, picked, nav, lang]);
 
   useEffect(() => {
     if (!map || !me) { meMarker.current?.remove(); meMarker.current = null; return; }

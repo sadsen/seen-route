@@ -4,15 +4,15 @@
 
 ## الملخص التنفيذي
 
-آخر تشغيل كامل في 2026-12-23: نجح 163، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
+آخر تشغيل كامل في 2026-12-23: نجح 187، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
 
 | المجموعة | نجح | فشل | متجاوز |
 |---|---|---|---|
-| المنطق المشترك | 44 | 0 | 0 |
+| المنطق المشترك | 45 | 0 | 0 |
 | المحرك على شبكة اصطناعية | 27 | 0 | 0 |
 | الواجهة البرمجية | 16 | 0 | 0 |
-| الرياض ببيانات حقيقية | 11 | 0 | 0 |
-| المتصفح (جوال وسطح مكتب) | 65 | 0 | 3 |
+| الرياض ببيانات حقيقية | 28 | 0 | 0 |
+| المتصفح (جوال وسطح مكتب) | 71 | 0 | 3 |
 
 المتجاوز مقصود: اختبارا الحساب والإدارة يكفيهما سطح المكتب، ولسحب المسار اختبار بالفأرة على سطح المكتب وآخر باللمس على الجوال.
 
@@ -20,8 +20,8 @@
 
 | الواجهة | ظهور التطبيق | اكتمال الخريطة | فتح رابط حتى ظهور المسار |
 |---|---|---|---|
-| جوال | 455 مللي ثانية | 1569 مللي ثانية | 565 مللي ثانية |
-| سطح مكتب | 453 مللي ثانية | 1603 مللي ثانية | 738 مللي ثانية |
+| جوال | 733 مللي ثانية | 2924 مللي ثانية | 2240 مللي ثانية |
+| سطح مكتب | 568 مللي ثانية | 2155 مللي ثانية | 812 مللي ثانية |
 
 ## فحوص أُجريت يدويًا
 
@@ -53,6 +53,7 @@
 - ✓ لا تدخلني داخل الأحياء
 - ✓ finds a searched destination and asks for confirmation
 - ✓ English
+- ✓ الجسور الصغيرة والعبّارات ليست كباري ولا سفنًا
 - ✓ conflicts need confirmation; nonsense is empty
 - ✓ external AI output is whitelisted
 - ✓ 24.7136, 46.6753
@@ -135,9 +136,26 @@
 
 ## الرياض ببيانات حقيقية
 
+- ✓ no preferences
+- ✓ truck
+- ✓ no bridges
+- ✓ no tunnels, fewer turns
+- ✓ cost of entering a bridge
+- ✓ no u-turns
+- ✓ shortest
+- ✓ excluded area
+- ✓ three stops
+- ✓ arrive on the right side
+- ✓ gives the same turn instructions, continue notices aside
+- ✓ finds the same places and roads
 - ✓ Abu Bakr Al-Siddiq tunnel is used normally and never when tunnels are forbidden
 - ✓ forbidden bridges and tunnels: raw OSM tags of every driven way confirm none is a bridge or tunnel
 - ✓ an avoided bridge is still possible, a forbidden one is reported as the reason when nothing else exists
+- ✓ avoiding bridges and tunnels leads through Wadi Hanifa, over small bridges only, and says what they are
+- ✓ the suggestions are different roads, and all but the time-limited one keep the wishes
+- ✓ a time limit the user chose personally is respected first; without a limit the wishes decide
+- ✓ small bridges can be ruled out too
+- ✓ when no road is free of flyovers, the rest is still applied and the remaining flyovers are few and named as unmet
 - ✓ an excluded street is not driven
 - ✓ a drawn circle and a drawn polygon on the usual way are not entered
 - ✓ extra time stays inside the budget while soft preferences are scaled
@@ -158,6 +176,9 @@
 - ✓ mobile: opens in Arabic, right to left, without layout overflow; map shows Arabic street names
 - ✓ mobile: switches to English and left to right, and keeps it after a reload
 - ✓ mobile: searches a real place, routes to it from the current location
+- ✓ mobile: from / to box: current location by default, both ends editable, swap, stop, choose on map
+- ✓ mobile: without permission for the location, the start is asked for and nothing is guessed
+- ✓ mobile: avoiding bridges selects the Wadi Hanifa road and explains its small bridge
 - ✓ mobile: forbidding bridges and tunnels changes the real route and survives a reload
 - ✓ mobile: analysis never prints zero for data that is not recorded, and highlights features on the map
 - ✓ mobile: impossible constraints: explains why, changes nothing until the user picks a suggestion
@@ -184,6 +205,9 @@
 - ✓ desktop: opens in Arabic, right to left, without layout overflow; map shows Arabic street names
 - ✓ desktop: switches to English and left to right, and keeps it after a reload
 - ✓ desktop: searches a real place, routes to it from the current location
+- ✓ desktop: from / to box: current location by default, both ends editable, swap, stop, choose on map
+- ✓ desktop: without permission for the location, the start is asked for and nothing is guessed
+- ✓ desktop: avoiding bridges selects the Wadi Hanifa road and explains its small bridge
 - ✓ desktop: forbidding bridges and tunnels changes the real route and survives a reload
 - ✓ desktop: analysis never prints zero for data that is not recorded, and highlights features on the map
 - ✓ desktop: impossible constraints: explains why, changes nothing until the user picks a suggestion

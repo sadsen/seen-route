@@ -30,7 +30,7 @@ const GOAL_PREFS: Partial<Record<CostPlan['goal'], Partial<Record<PrefId, number
 export function compileGraphHopper(plan: CostPlan, ends: LngLat[], supported: ReadonlySet<string>): { model: CustomModel; unsupported: PrefId[] } {
   const m: CustomModel = { priority: [], speed: [], turn_penalty: [], areas: { type: 'FeatureCollection', features: [] } };
   const unsupported = new Set<PrefId>();
-  const s = Math.max(0, Math.min(1, plan.strength));
+  const strength = Math.max(0, Math.min(1, plan.strength)), s = strength;
   const f = (n: number) => String(Math.round(n * 10000) / 10000);
   const area = (id: string, ring: LngLat[]) => {
     m.areas.features.push({ type: 'Feature', id, properties: {}, geometry: { type: 'Polygon', coordinates: [closed(ring)] } });
@@ -39,7 +39,7 @@ export function compileGraphHopper(plan: CostPlan, ends: LngLat[], supported: Re
   let endCond: string | null = null;
   const notAtEnds = () => (endCond ??= ends.map((p, i) => `!${area(`end${i}`, circle(p, END_EXEMPT_M, 24))}`).join(' && '));
 
-  const soft = (id: PrefId, weight: number) => {
+  const soft = (id: PrefId, weight: number, s = strength) => {
     const d = PREF[id];
     if (weight * s <= 0 || !d.ev.length) return;
     const where = (c: string) => (d.exemptEnds && ends.length ? `(${c}) && ${notAtEnds()}` : c);
@@ -57,7 +57,8 @@ export function compileGraphHopper(plan: CostPlan, ends: LngLat[], supported: Re
     if (level === 'forbid') {
       if (d.bad) m.priority.push({ if: where(d.bad(plan.params)), multiply_by: '0' });
       if (d.turn) m.turn_penalty.push({ if: d.turn, add: 'Infinity' });
-    } else soft(d.id, 1);
+    } else if (plan.minimize?.includes(d.id)) soft(d.id, 4, 1); // independent of strength
+      else soft(d.id, 1);
     if (d.unknown && plan.unknown !== 'allow') {
       const hard = plan.unknown === 'forbid' && level === 'forbid';
       if (hard) m.priority.push({ if: where(d.unknown(plan.params)), multiply_by: '0' });

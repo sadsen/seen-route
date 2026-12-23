@@ -4,7 +4,7 @@ import { EngineError, type EnginePath, type EngineQuery, type PlacesProvider, ty
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 export const DETAILS = ['road_environment', 'road_class', 'surface', 'smoothness', 'track_type', 'toll', 'max_speed', 'average_speed', 'osm_way_id', 'max_height', 'max_width', 'max_weight', 'average_slope', 'max_slope', 'curvature',
-  'seen_bump', 'seen_signal', 'seen_lit', 'seen_flood', 'seen_elevated', 'seen_works', 'seen_link', 'seen_rb', 'seen_uturn', 'seen_scenic', 'seen_lanes', 'seen_width', 'seen_service_km', 'seen_fuel_km'];
+  'seen_bump', 'seen_signal', 'seen_lit', 'seen_flood', 'seen_elevated', 'seen_small_bridge', 'seen_works', 'seen_link', 'seen_rb', 'seen_uturn', 'seen_scenic', 'seen_lanes', 'seen_width', 'seen_service_km', 'seen_fuel_km'];
 
 interface GhPath {
   distance: number; time: number; ascend?: number; descend?: number;

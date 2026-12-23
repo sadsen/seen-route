@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 — 2026-12-23
+
+- From / to box like common map apps: the start defaults to the current location, both ends can be typed, chosen on the map or swapped.
+- Avoided bridges, tunnels, highways, tolls and flood-prone roads are now kept out completely wherever the road network allows it. Previously the default "5 extra minutes" of a profile silently weakened them. The time-limited route is still listed. A limit the user sets personally keeps priority.
+- When not everything can be avoided, items give way in order of importance, the rest is minimised, and the app names what is left.
+- Small bridges (up to 130 m, not over a road or railway, not on highways) are separate from flyovers. Wadi Hanifa crossings are therefore accepted in place of ring road flyovers, with length, what they cross, level, lanes and limits shown. Heights are shown only when recorded.
+- "Ferries" was labelled with an Arabic word that also means culverts; the label is now unambiguous.
+- Suggested routes must differ in at least 30 % of their length, and the shortest compliant road is offered.
+- The match score counts every avoided bridge and tunnel instead of only their share of the length.
+
 ## 1.0.0 — 2026-12-23
 
 First release.

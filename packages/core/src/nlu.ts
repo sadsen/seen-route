@@ -22,7 +22,7 @@ export function normalizeAr(s: string): string {
 }
 
 const CONCEPTS: [PrefId, RegExp][] = [
-  ['bridges', /(كباري|كبري|كوبري|الجسور|جسور|جسر|\bbridges?\b|flyovers?)/],
+  ['bridges', /(كباري|كبري|كوبري|جسور(?! (ال)?صغيره)|جسر(?! صغير)|(?<!small )\bbridges?\b|flyovers?)/],
   ['tunnels', /(انفاق|نفق|\btunnels?\b)/],
   ['bumps', /(مطبات|مطب|\bspeed bumps?\b|\bbumps?\b)/],
   ['roundabouts', /(دوارات|دوار\b|دوارا|ميادين|\broundabouts?\b)/],
@@ -44,7 +44,8 @@ const CONCEPTS: [PrefId, RegExp][] = [
   ['flood', /(تجمع مياه|تجمعات مياه|تجمعات المياه|سيول|\bflood(ing|ed)?\b)/],
   ['remote', /(نائيه|مقطوعه|\bremote\b)/],
   ['traffic', /(زحمه|زحام|ازدحام|\btraffic jams?\b|\bcongestion\b)/],
-  ['ferries', /(عباره|عبارات|\bferr(y|ies)\b)/],
+  ['smallBridges', /(جسور صغيره|جسر صغير|الجسور الصغيره|(?<!سفن ال)عباره|عبارات|\bsmall bridges?\b|\bculverts?\b)/],
+  ['ferries', /(سفن|سفينه|\bferr(y|ies)\b)/],
 ];
 const POSITIVE: [PrefId, RegExp][] = [
   ['preferFuel', /(محطات وقود|محطه وقود|محطات بنزين|محطه بنزين|بنزين|\b(fuel|gas|petrol) stations?\b)/],

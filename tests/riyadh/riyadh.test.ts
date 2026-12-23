@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { localEngine } from '../../packages/core/src/local/index.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { circle, DEFAULT_PARAMS, GraphHopperEngine, lineHitsPolygon, meters, planReturn, planRoute, vehiclePreset, type DrivingProfile, type Exclusion, type LngLat, type PlanRequest, type Route } from '../../packages/core/src/index.ts';
+import { circle, DEFAULT_PARAMS, DEFAULT_PROFILES, GraphHopperEngine, lineHitsPolygon, mainRoute, meters, overlap, planReturn, planRoute, vehiclePreset, type DrivingProfile, type Exclusion, type LngLat, type PlanRequest, type Route } from '../../packages/core/src/index.ts';
 
 /** SEEN_LOCAL=1 runs the same checks on the on-device engine of the trial build. */
 const LOCAL = process.env.SEEN_LOCAL === '1', bin = LOCAL ? readFileSync('data/local/roads.bin') : null;
@@ -14,7 +14,7 @@ const prof = (x: Partial<DrivingProfile> = {}): DrivingProfile => ({ id: 't', na
 const go = async (a: LngLat, b: LngLat, x: Partial<PlanRequest> = {}) => { const p = await planRoute(engine, { stops: [{ point: a }, { point: b }], profile: prof(), lang: 'ar', alternatives: false, ...x }); return { p, r: p.routes.find((r) => r.role === 'preferred') }; };
 type Raw = Record<string, { tags: Record<string, string>; line: LngLat[] }>;
 const raw = (ways: number[]): Raw => { const r = spawnSync('python3', ['tests/riyadh/osm.py', 'data/ksa/roads.osm.pbf'], { input: JSON.stringify(ways), encoding: 'utf8', maxBuffer: 1e9 }); if (r.status) throw new Error(r.stderr); return JSON.parse(r.stdout) as Raw; };
-const isBridge = (t: Record<string, string>) => !!t.bridge && t.bridge !== 'no', isTunnel = (t: Record<string, string>) => !!t.tunnel && !['no', 'culvert'].includes(t.tunnel);
+const isBridge = (t: Record<string, string>) => !!t.bridge && t.bridge !== 'no' && t['seen:smallbridge'] !== 'yes', isTunnel = (t: Record<string, string>) => !!t.tunnel && !['no', 'culvert'].includes(t.tunnel);
 
 beforeAll(async () => { const m = await engine.meta(); expect(m.dataset).toContain(LOCAL ? 'OpenStreetMap' : 'Saudi Arabia'); });
 
@@ -33,6 +33,35 @@ describe('Riyadh: known structures', () => {
     const soft = await go(P.airport!, P.olaya!, { profile: prof({ levels: { bridges: 'avoid' } }) }); expect(soft.p.status).toBe('ok');
     const hard = await go(P.airport!, P.olaya!, { profile: prof({ levels: { bridges: 'forbid' } }) });
     expect(hard.p.status).toBe('infeasible'); expect(hard.r).toBeUndefined(); expect(hard.p.relaxations.map((x) => x.id)).toContain('bridges');
+  });
+});
+
+/** The trip a user reported: every suggestion used the ring road flyovers although Wadi Hanifa offers a way without them. */
+describe('Riyadh: Al Mahdiyah to Diriyah', () => {
+  const MAHDIYAH: LngLat = [46.502831, 24.647625], DIRIYAH: LngLat = [46.571768, 24.748303], daily = DEFAULT_PROFILES.find((x) => x.id === 'daily')!;
+  const trip = (levels: DrivingProfile['levels'], x: Partial<DrivingProfile> = {}) => planRoute(engine, { stops: [{ point: MAHDIYAH }, { point: DIRIYAH }], profile: { ...daily, levels: { ...daily.levels, ...levels }, ...x }, lang: 'ar' });
+  const n = (r: Route, k: 'bridges' | 'smallBridges' | 'tunnels') => r.analysis.metrics[k].value ?? 0;
+  it('avoiding bridges and tunnels leads through Wadi Hanifa, over small bridges only, and says what they are', async () => {
+    const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), r = mainRoute(p, false)!;
+    expect(p.unmet).toBeUndefined(); expect(r.role).toBe('full'); expect(n(r, 'bridges') + n(r, 'tunnels')).toBe(0); expect(n(r, 'smallBridges')).toBeGreaterThan(0);
+    expect(r.instructions.some((i) => /وادي حنيفة/.test(i.street))).toBe(true);
+    const osm = raw(r.ways); expect(r.ways.filter((w) => isBridge(osm[w]!.tags) || isTunnel(osm[w]!.tags))).toEqual([]);
+    for (const f of r.features.filter((x) => x.type === 'smallBridge')) { expect(f.lengthM).toBeLessThanOrEqual(140); expect(f.facts).toMatchObject({ small: '1' }); expect(f.facts!.over).not.toBe('road'); }
+  });
+  it('the suggestions are different roads, and all but the time-limited one keep the wishes', async () => {
+    const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), keep = p.routes.filter((r) => r.role === 'full' || r.role === 'alternative'); expect(keep.length).toBeGreaterThan(1);
+    expect(p.routes.map((r) => r.role).indexOf('preferred')).toBeGreaterThan(p.routes.map((r) => r.role).indexOf('full')); for (const r of keep) expect(r.analysis.match).toBeGreaterThan(p.routes.find((x) => x.role === 'preferred')!.analysis.match + 20);
+    for (const r of keep) expect(n(r, 'bridges') + n(r, 'tunnels')).toBe(0);
+    for (const a of p.routes) for (const b of p.routes) if (a !== b) { const o = overlap({ points: a.points, details: a.details } as never, { points: b.points, details: b.details } as never); expect(o).toBeLessThan(0.98); }
+  });
+  it('a time limit the user chose personally is respected first; without a limit the wishes decide', async () => {
+    const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), own = mainRoute(p, true)!; expect(own.role).toBe('preferred'); expect(own.extraMs).toBeLessThanOrEqual(300500);
+    const free = await trip({ bridges: 'avoid', tunnels: 'avoid' }, { budget: { kind: 'none' } }); expect(n(free.routes.find((r) => r.role === 'preferred')!, 'bridges')).toBe(0); expect(free.routes.some((r) => r.role === 'full')).toBe(false);
+  });
+  it('small bridges can be ruled out too', async () => { const r = mainRoute(await trip({ bridges: 'avoid', tunnels: 'avoid', smallBridges: 'avoid' }), false)!; expect(n(r, 'bridges') + n(r, 'tunnels') + n(r, 'smallBridges')).toBe(0); });
+  it('when no road is free of flyovers, the rest is still applied and the remaining flyovers are few and named as unmet', async () => {
+    const req = { stops: [{ point: P.airport! }, { point: P.olaya! }], lang: 'ar' as const }, soft = await planRoute(engine, { ...req, profile: prof() }), p = await planRoute(engine, { ...req, profile: prof({ levels: { bridges: 'avoid', tunnels: 'avoid' } }) }), r = mainRoute(p, false)!;
+    expect(p.unmet).toEqual(['bridges']); expect(n(r, 'tunnels')).toBe(0); expect(n(r, 'bridges')).toBeGreaterThan(0); expect(n(r, 'bridges')).toBeLessThanOrEqual(n(soft.routes[0]!, 'bridges'));
   });
 });
 

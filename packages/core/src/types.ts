@@ -6,7 +6,7 @@ export type Text = Record<Lang, string>;
 /** allow = no effect, avoid = soft cost, forbid = hard constraint. For "prefer …" items: neutral / preferred / required. */
 export type Level = 'allow' | 'avoid' | 'forbid';
 export type PrefId =
-  | 'bridges' | 'elevatedBridges' | 'tunnels' | 'dirt' | 'sand' | 'gravel' | 'unpaved' | 'rough' | 'narrow' | 'steep' | 'curvy'
+  | 'bridges' | 'elevatedBridges' | 'smallBridges' | 'tunnels' | 'dirt' | 'sand' | 'gravel' | 'unpaved' | 'rough' | 'narrow' | 'steep' | 'curvy'
   | 'motorways' | 'tolls' | 'ferries' | 'preferMain' | 'preferMultilane' | 'preferPaved'
   | 'bumps' | 'roundabouts' | 'signals' | 'turns' | 'hardLefts' | 'uturns' | 'preferSignalized' | 'merges' | 'residential'
   | 'speedRange' | 'works' | 'stops'
@@ -102,9 +102,9 @@ export interface Hazard {
 }
 
 export type FeatureType =
-  | 'bridge' | 'tunnel' | 'bump' | 'roundabout' | 'signal' | 'left' | 'uturn' | 'turn' | 'unpaved' | 'dirt' | 'narrow' | 'steep'
+  | 'bridge' | 'smallBridge' | 'tunnel' | 'bump' | 'roundabout' | 'signal' | 'left' | 'uturn' | 'turn' | 'unpaved' | 'dirt' | 'narrow' | 'steep'
   | 'flood' | 'unlit' | 'toll' | 'ferry' | 'motorway' | 'residential' | 'barrier' | 'merge';
-export interface RouteFeature { type: FeatureType; from: number; to: number; at: LngLat; lengthM: number; alongM: number; label?: string }
+export interface RouteFeature { type: FeatureType; from: number; to: number; at: LngLat; lengthM: number; alongM: number; label?: string; facts?: Record<string, string> }
 
 /** value===null means unknown. Never replace it with 0. */
 export interface Metric {
@@ -115,7 +115,7 @@ export interface Metric {
 export interface Violation { pref: PrefId; meters: number; count: number }
 export interface Analysis {
   metrics: Record<
-    'bridges' | 'tunnels' | 'tunnelLengthM' | 'bumps' | 'roundabouts' | 'signals' | 'turns' | 'lefts' | 'uturns' | 'merges'
+    'bridges' | 'smallBridges' | 'tunnels' | 'tunnelLengthM' | 'bumps' | 'roundabouts' | 'signals' | 'turns' | 'lefts' | 'uturns' | 'merges'
     | 'pavedPct' | 'dirtPct' | 'narrowPct' | 'litPct' | 'ascendM' | 'descendM' | 'maxSlopePct' | 'fuelUse' | 'longestFuelGapKm',
     Metric
   >;
@@ -131,7 +131,8 @@ export interface Instruction { text: string; sign: number; street: string; dista
 export type Detail = [number, number, string | number | boolean | null];
 export interface Route {
   id: string;
-  role: 'preferred' | 'fastest' | 'alternative';
+  /** full = keeps every requested avoidance (or as many as the road network allows) although it exceeds the time budget */
+  role: 'preferred' | 'full' | 'fastest' | 'alternative';
   points: LngLat[];
   elevation?: number[];
   distance: number;
@@ -152,6 +153,7 @@ export interface PlanResult {
   status: 'ok' | 'infeasible' | 'overBudget';
   routes: Route[];
   relaxations: Relaxation[];
+  unmet?: PrefId[]; // avoided items that no road combination keeps out completely
   unavailable: PrefId[]; // active preferences the current data/engine cannot evaluate
   notes: Text[];
   data: EngineMeta;

@@ -1,8 +1,8 @@
-import { activeExclusions, circle, buffer, expired, meters, parseLink, project, cumulative, shareRoute, sharePlace, type DrivingProfile, type LngLat, type ParsedCommand, type PlanRequest, type PrefId, type Level, type Route, type Stop, type Trip } from '@seen/core';
+import { activeExclusions, circle, buffer, expired, mainRoute, meters, parseLink, project, cumulative, shareRoute, sharePlace, type DrivingProfile, type LngLat, type ParsedCommand, type PlanRequest, type PrefId, type Level, type Route, type Stop, type Trip } from '@seen/core';
 import { platform } from '../platform/index.ts';
 import * as api from './api.ts';
 import { TRIAL } from '../trial/flag.ts';
-import { activeRoute, activeVehicle, get, persistSession, profiles, save, set, toast, tx, uid, type PointPick } from './store.ts';
+import { activeRoute, activeVehicle, get, persistSession, profiles, save, set, toast, tx, uid, type PointPick, type Slot } from './store.ts';
 
 export const errText = (e: unknown): string => {
   const c = e instanceof api.ApiError ? e.code : '';
@@ -25,11 +25,14 @@ export function planRequestOf(stops: Stop[], draft?: DrivingProfile): PlanReques
   const ex = [...activeExclusions(s.items.exclusion, at, tz), ...disliked.map((r) => ({ id: `road-${r.id}`, kind: 'street' as const, name: r.name, level: 'avoid' as const, enabled: true, wayIds: r.wayIds, permanent: true, createdAt: '' }))];
   return { stops, profile, vehicle: s.settings.useVehicle ? activeVehicle(s) : undefined, exclusions: ex, preferredWays: roads.filter((r) => r.feeling === 'like').flatMap((r) => r.wayIds).slice(0, 1500), departAt: at.toISOString(), tzOffsetMin: tz, lang: s.settings.lang };
 }
+/** Did the user pick this time limit, or is it only the default that came with a built-in profile? */
+export const ownBudget = (p: DrivingProfile) => { const d = profiles(get()).find((x) => x.id === p.id && x.builtin); return !d || JSON.stringify(d.budget) !== JSON.stringify(p.budget); };
 let ctl: AbortController | null = null;
 /** Recomputes with the current preferences. A locked route is never replaced without an explicit request. */
 export async function replan(force = false): Promise<void> {
   const s = get();
   if (s.locked && s.plan && !force) return set({ stale: true });
+  if (s.needStart) return;
   if (s.stops.length < 2 && !(s.loop && s.stops.length === 1)) return set({ plan: null, routeId: null, planError: null, stale: false });
   ctl?.abort(); const c = (ctl = new AbortController());
   set({ planning: true, planError: null });
@@ -37,7 +40,7 @@ export async function replan(force = false): Promise<void> {
     const req = planRequestOf(s.stops);
     if (s.loop) { req.stops = s.stops.slice(0, 1); req.roundTrip = s.loop; }
     const plan = await api.plan(req, c.signal);
-    set({ plan, planning: false, stale: false, highlight: null, along: [], routeId: plan.routes.find((r) => r.role === 'preferred')?.id ?? null });
+    set({ plan, planning: false, stale: false, highlight: null, along: [], routeId: mainRoute(plan, ownBudget(req.profile))?.id ?? null });
     void persistSession(true);
   } catch (e) {
     if ((e as Error).name === 'AbortError') return;
@@ -45,28 +48,40 @@ export async function replan(force = false): Promise<void> {
   }
 }
 const pushUndo = () => set((s) => ({ undo: [...s.undo.slice(-29), { stops: s.stops, draft: s.draft }] }));
-export function setStops(stops: Stop[], opts: { undoable?: boolean } = {}) { if (opts.undoable !== false) pushUndo(); set({ stops, locked: false }); void persistSession(true); void replan(true); }
-export function undo() { const u = get().undo.at(-1); if (!u) return; set((s) => ({ undo: s.undo.slice(0, -1), stops: u.stops, draft: u.draft, locked: false })); void persistSession(true); void replan(true); }
+export function setStops(stops: Stop[], opts: { undoable?: boolean } = {}) { if (opts.undoable !== false) pushUndo(); set({ stops, needStart: false, locked: false }); void persistSession(true); void replan(true); }
+export function undo() { const u = get().undo.at(-1); if (!u) return; set((s) => ({ undo: s.undo.slice(0, -1), stops: u.stops, needStart: false, draft: u.draft, locked: false })); void persistSession(true); void replan(true); }
 
 export async function myLocation(): Promise<LngLat | null> {
   if (TRIAL) { toast(tx('موقعك المباشر غير متاح في نسخة التجربة. اختر نقطة البداية بالبحث أو من الخريطة.', 'Live location is not available in this trial. Pick a start by searching or on the map.')); return null; }
   try { const f = await platform.geo.current(); set({ me: f }); return f.point; }
   catch { toast(tx('تعذر تحديد موقعك. اسمح بالوصول للموقع أو اختر نقطة البداية من الخريطة.', 'Could not get your location. Allow access or pick a start on the map.'), 'bad'); return null; }
 }
+export const HERE = () => tx('موقعي الحالي', 'My current location');
+/** Directions to a place. The start is the current location unless the user already chose one; without either, the start field asks for it. */
 export async function goTo(p: PointPick, extra: Partial<Stop> = {}) {
   const s = get(), dest: Stop = { point: p.point, name: p.name, ...extra };
-  set({ panel: 'route', sheet: 'half', picked: null, loop: null });
-  let start: Stop | undefined = s.stops[0];
-  if (!start) { const me = s.me?.point ?? (await myLocation()); if (me) start = { point: me, name: tx('موقعي', 'My location') }; }
-  if (!start) { set({ stops: [dest] }); return toast(tx('حدد نقطة البداية بالبحث أو بالضغط المطول على الخريطة.', 'Set a start by searching or long-pressing the map.')); }
+  let start: Stop | undefined = s.needStart ? undefined : s.stops[0];
+  set({ panel: 'route', sheet: 'half', picked: null, loop: null, pickFor: null, ...(start ? {} : { stops: [dest], needStart: true, plan: null, routeId: null }) });
   remember(p);
+  if (!start && !TRIAL) { set({ locating: true }); const me = await myLocation(); set({ locating: false }); if (me) start = { point: me, name: HERE() }; }
+  if (!start || (!s.stops[0] && get().stops[0] !== dest)) return; // no location, or the user filled the field meanwhile
   setStops([start, dest]);
 }
 export function addStop(p: PointPick, where: 'start' | 'via' | 'end' = 'via') {
   const s = get(), n: Stop = { point: p.point, name: p.name }, l = [...s.stops];
-  if (where === 'start') l.splice(0, l.length ? 1 : 0, n); else if (where === 'via' && l.length > 1) l.splice(l.length - 1, 0, n); else l.push(n);
-  set({ panel: 'route', picked: null, loop: null }); setStops(l);
+  if (where === 'start') l.splice(0, s.needStart || !l.length ? 0 : 1, n);
+  else if (where === 'end') { if (s.needStart || l.length > 1) l.splice(-1, 1, n); else if (l.length) l.push(n); else return void goTo(p); }
+  else if (l.length > 1 || s.needStart) l.splice(l.length - 1, 0, n); else l.push(n);
+  set({ panel: 'route', sheet: 'half', picked: null, loop: null, pickFor: null }); remember(p);
+  if (s.needStart && where !== 'start') return set({ stops: l });
+  set({ needStart: false }); setStops(l);
 }
+/** Puts a place into one field of the directions box. */
+export function fillSlot(slot: Slot, p: PointPick) {
+  if (typeof slot !== 'number') return addStop(p, slot);
+  set({ panel: 'route', sheet: 'half', picked: null, pickFor: null }); setStops(get().stops.map((x, i) => (i === slot ? { point: p.point, name: p.name } : x)));
+}
+export async function startHere() { const me = await myLocation(); if (me) addStop({ point: me, name: HERE() }, 'start'); }
 /** Drops a mandatory shaping point where the user released the dragged line. */
 export function dragRoute(from: LngLat, to: LngLat) {
   const s = get(), r = activeRoute(s); if (!r) return;
@@ -78,7 +93,7 @@ export function dragRoute(from: LngLat, to: LngLat) {
   l.splice(at < 0 ? l.length - 1 : at, 0, { point: to, via: true });
   setStops(l);
 }
-function remember(p: PointPick) { if (get().settings.history && p.name) save('recent', { id: p.id ?? `${p.point[0].toFixed(5)},${p.point[1].toFixed(5)}`, name: p.name, point: p.point, at: new Date().toISOString() }); }
+function remember(p: PointPick) { if (get().settings.history && p.name && p.name !== HERE()) save('recent', { id: p.id ?? `${p.point[0].toFixed(5)},${p.point[1].toFixed(5)}`, name: p.name, point: p.point, at: new Date().toISOString() }); }
 
 export function setLevel(id: PrefId, level: Level) {
   pushUndo();
@@ -129,7 +144,7 @@ export async function applyCommand(c: ParsedCommand): Promise<string | null> {
   let dest: PointPick | null = null;
   if (c.destination?.kind === 'saved') { const key = c.destination.key, p = s.items.place.find((x) => x.tag === key); if (!p) return key === 'home' ? tx('لم تحفظ موقع البيت بعد. ابحث عنه أو اضغط مطولًا عليه في الخريطة ثم احفظه «البيت».', 'Home is not saved yet. Find it or long-press it on the map, then save it as Home.') : tx('لم تحفظ موقع العمل بعد.', 'Work is not saved yet.'); dest = p; }
   if (c.destination?.kind === 'search') { const r = await api.search(c.destination.query, s.me?.point ?? s.view.center); if (!r[0]) return tx(`لم أجد «${c.destination.query}» في بيانات الخريطة.`, `“${c.destination.query}” is not in the map data.`); dest = { point: [r[0].lon, r[0].lat], name: r[0].name }; }
-  if (c.roundTrip) { const me = s.me?.point ?? (TRIAL && s.stops[0] ? null : await myLocation()); if (!me && !s.stops[0]) return tx('حدد نقطة البداية أولًا.', 'Set a starting point first.'); set({ loop: { ...c.roundTrip, seed: 1 }, stops: [s.stops[0] ?? { point: me!, name: tx('موقعي', 'My location') }], panel: 'route', sheet: 'half' }); void replan(true); return null; }
+  if (c.roundTrip) { const me = s.me?.point ?? (TRIAL && s.stops[0] ? null : await myLocation()); if (!me && !s.stops[0]) return tx('حدد نقطة البداية أولًا.', 'Set a starting point first.'); set({ loop: { ...c.roundTrip, seed: 1 }, stops: [s.stops[0] ?? { point: me!, name: HERE() }], panel: 'route', sheet: 'half' }); void replan(true); return null; }
   if (dest) { await goTo(dest, c.side ? { side: c.side } : {}); return null; }
   if (c.side && s.stops.length > 1) { const l = [...s.stops]; l[l.length - 1] = { ...l.at(-1)!, side: c.side }; setStops(l); set({ panel: 'route' }); return null; }
   if (s.stops.length > 1) { set({ panel: 'route', sheet: 'half' }); void replan(true); return null; }

@@ -1,23 +1,22 @@
 import { TRIAL } from '../trial/flag.ts';
-import { ArrowDownUp, ArrowDown, ArrowUp, BookmarkPlus, Download, ListOrdered, Lock, LockOpen, MapPinned, Navigation, Play, Plus, RotateCcw, Share2, Table2, Trash2, Undo2, SlidersHorizontal, Fuel, Undo } from 'lucide-react';
+import { BookmarkPlus, Download, ListOrdered, Lock, LockOpen, MapPinned, Navigation, Play, RotateCcw, Share2, Table2, Trash2, Undo2, SlidersHorizontal, Fuel, Undo } from 'lucide-react';
 import { useState } from 'react';
-import { PREF, toGpx, type FeatureType, type Metric, type Relaxation, type Route } from '@seen/core';
+import { PREF, toGpx, type FeatureType, type Metric, type PlanResult, type Relaxation, type Route, type RouteFeature } from '@seen/core';
 import * as api from '../data/api.ts';
-import { addStop, errText, myLocation, planRequestOf, replan, setLevel, setStops, shareTrip, undo, useProfile } from '../data/actions.ts';
+import { errText, planRequestOf, replan, setLevel, setStops, shareTrip, undo, useProfile } from '../data/actions.ts';
 import { activeRoute, activeVehicle, get, profiles, save, set, setSettings, toast, tx, uid, useStore, persistSession } from '../data/store.ts';
 import { fly } from '../map/MapView.tsx';
 import { startNav } from './nav.tsx';
 import { Body, budgetText, clock, cnt, dist, dur, Empty, Head, L, openPanel, plus, Section } from './kit.tsx';
-import { SearchBox } from './Search.tsx';
+import { Directions } from './Directions.tsx';
 
-const FEATURE: Record<FeatureType, [string, string]> = { bridge: ['الجسور', 'Bridges'], tunnel: ['الأنفاق', 'Tunnels'], bump: ['المطبات', 'Speed bumps'], roundabout: ['الدوارات', 'Roundabouts'], signal: ['الإشارات', 'Signals'], left: ['الانعطافات اليسرى', 'Left turns'], uturn: ['الدوران للخلف', 'U-turns'], turn: ['الانعطافات', 'Turns'], unpaved: ['غير معبد', 'Unpaved'], dirt: ['ترابي', 'Dirt'], narrow: ['ضيق', 'Narrow'], steep: ['منحدرات', 'Steep parts'], flood: ['تجمع مياه', 'Water-prone'], unlit: ['غير مضاء', 'Unlit'], toll: ['رسوم', 'Tolls'], ferry: ['عبّارة', 'Ferry'], motorway: ['طريق سريع', 'Highway'], residential: ['أحياء سكنية', 'Neighbourhoods'], barrier: ['حواجز', 'Barriers'], merge: ['اندماجات', 'Merges'] };
-const roleName = (r: Route) => (r.role === 'preferred' ? tx('حسب تفضيلاتك', 'Matches your preferences') : r.role === 'fastest' ? tx('الأسرع دون تفضيلات', 'Fastest, preferences ignored') : tx('بديل يحترم قيودك', 'Alternative within your rules'));
+const FEATURE: Record<FeatureType, [string, string]> = { bridge: ['الجسور الكبيرة', 'Large bridges'], smallBridge: ['الجسور الصغيرة', 'Small bridges'], tunnel: ['الأنفاق', 'Tunnels'], bump: ['المطبات', 'Speed bumps'], roundabout: ['الدوارات', 'Roundabouts'], signal: ['الإشارات', 'Signals'], left: ['الانعطافات اليسرى', 'Left turns'], uturn: ['الدوران للخلف', 'U-turns'], turn: ['الانعطافات', 'Turns'], unpaved: ['غير معبد', 'Unpaved'], dirt: ['ترابي', 'Dirt'], narrow: ['ضيق', 'Narrow'], steep: ['منحدرات', 'Steep parts'], flood: ['تجمع مياه', 'Water-prone'], unlit: ['غير مضاء', 'Unlit'], toll: ['رسوم', 'Tolls'], ferry: ['عبّارة', 'Ferry'], motorway: ['طريق سريع', 'Highway'], residential: ['أحياء سكنية', 'Neighbourhoods'], barrier: ['حواجز', 'Barriers'], merge: ['اندماجات', 'Merges'] };
+const roleName = (r: Route, plan?: PlanResult | null) => (r.role === 'full' ? (plan?.unmet ? tx('أقصى تحقيق لتفضيلاتك', 'Closest to your wishes') : tx('يتجنب كل ما طلبته', 'Avoids all you asked')) : r.role === 'preferred' ? (plan?.routes.some((x) => x.role === 'full') ? tx('ضمن حد الوقت', 'Within your time limit') : tx('حسب تفضيلاتك', 'Matches your preferences')) : r.role === 'fastest' ? tx('الأسرع دون تفضيلات', 'Fastest, preferences ignored') : plan && r.distance < 0.9 * Math.min(...plan.routes.filter((x) => x.role !== 'fastest' && x !== r && !(x.role === 'preferred' && plan.routes.some((y) => y.role === 'full'))).map((x) => x.distance)) ? tx('الأقصر ضمن طلباتك', 'Shortest within your rules') : tx('بديل يحترم طلباتك', 'Alternative within your rules'));
 export const missing = (m: Metric) => (m.state === 'noneRecorded' ? tx('لا يوجد مسجّل', 'None recorded') : tx('غير معروف', 'Unknown'));
 
 export function RoutePanel() {
-  const s = useStore((x) => x), r = activeRoute(s), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
+  const s = useStore((x) => x), r = activeRoute(s), [busy, setBusy] = useState(false);
   const { stops, plan, planning, planError, loop } = s;
-  const move = (i: number, d: number) => { const l = [...stops], [x] = l.splice(i, 1); l.splice(i + d, 0, x!); setStops(l); };
   const optimize = async () => {
     setBusy(true);
     try { const o = await api.optimize(planRequestOf(stops.filter((x) => !x.via))); const real = stops.filter((x) => !x.via); if (o.order.every((v, i) => v === i)) toast(tx('الترتيب الحالي هو الأقصر وقتًا.', 'The current order is already the quickest.')); else { setStops(o.order.map((i) => real[i]!)); toast(tx(`رُتبت المحطات ووفرت ${dur(o.beforeMs - o.afterMs)}.`, `Reordered, saving ${dur(o.beforeMs - o.afterMs)}.`), 'info', { label: tx('تراجع', 'Undo'), run: undo }); } } catch (e) { toast(errText(e), 'bad'); }
@@ -36,28 +35,18 @@ export function RoutePanel() {
   };
   const saveRoute = () => { if (!plan || !r) return; const name = `${stops[0]?.name ?? tx('بداية', 'Start')} ← ${stops.at(-1)?.name ?? tx('وجهة', 'Destination')}`; save('route', { id: uid(), name: loop ? tx('جولة', 'Loop') : name, stops, result: plan, routeId: r.id, profile: s.draft, savedAt: new Date().toISOString() }); toast(tx('حُفظ المسار ويمكن فتحه دون إنترنت.', 'Saved. It opens without a connection.')); };
   const gpx = () => { if (!r) return; const u = URL.createObjectURL(new Blob([toGpx(stops.at(-1)?.name ?? 'SEEN', r.points)], { type: 'application/gpx+xml' })), a = document.createElement('a'); a.href = u; a.download = 'seen-route.gpx'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
-  let n = 0;
   return <>
     <Head title={loop ? tx('جولة دائرية', 'Round trip') : tx('المسار', 'Route')}>
       <button className="icon" disabled={!s.undo.length} onClick={undo} aria-label={tx('تراجع', 'Undo')} style={{ opacity: s.undo.length ? 1 : 0.35 }}><Undo2 size={21} /></button>
       <button className="icon" onClick={() => { set({ plan: null, routeId: null, loop: null, panel: 'home', locked: false }); setStops([]); }} aria-label={tx('مسح المسار', 'Clear route')}><Trash2 size={20} /></button>
     </Head>
     <Body>
+      {loop ? <div className="box"><small>{tx('تبدأ وتنتهي عند', 'Starts and ends at')}</small> <bdi>{stops[0]?.name ?? tx('نقطة على الخريطة', 'Point on map')}</bdi>
+        <button className="btn wide" style={{ marginTop: 8 }} onClick={() => { set({ loop: { ...loop, seed: loop.seed + 100 } }); void replan(true); }}><RotateCcw size={18} />{tx('اقترح جولة أخرى', 'Suggest another loop')}</button></div>
+        : <Directions>{stops.filter((x) => !x.via).length > 3 && <button className="btn" disabled={busy} onClick={() => void optimize()}><ListOrdered size={18} />{tx('رتّب المحطات', 'Order stops')}</button>}</Directions>}
+
       <div className="chips scroll" role="radiogroup" aria-label={tx('نمط القيادة', 'Driving profile')}>
         {profiles(s).map((p) => <button key={p.id} className="chip" role="radio" aria-checked={s.draft.id === p.id} onClick={() => useProfile(p.id)}>{L(p.name)}{s.draft.id === p.id && s.draftDirty ? ' *' : ''}</button>)}
-      </div>
-      <div className="box">
-        <ol className="stops">{stops.map((x, i) => x.via ? null : <li key={i}><span className="dot">{i === 0 ? '●' : i === stops.length - 1 ? '◆' : ++n}</span>
-          <button className="name" onClick={() => set({ picked: { point: x.point, name: x.name }, panel: 'point' })}><bdi>{x.name ?? tx('نقطة على الخريطة', 'Point on map')}</bdi>{x.side && x.side !== 'any' ? <small> · {x.side === 'right' ? tx('الوصول يمينًا', 'arrive right side') : tx('الوصول يسارًا', 'arrive left side')}</small> : null}</button>
-          {stops.length > 2 && <><button className="icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label={tx('تحريك لأعلى', 'Move up')}><ArrowUp size={18} /></button><button className="icon" disabled={i === stops.length - 1} onClick={() => move(i, 1)} aria-label={tx('تحريك لأسفل', 'Move down')}><ArrowDown size={18} /></button><button className="icon" onClick={() => setStops(stops.filter((_, k) => k !== i))} aria-label={tx('حذف المحطة', 'Remove stop')}><Trash2 size={18} /></button></>}</li>)}</ol>
-        {stops.some((x) => x.via) && <small>{`${cnt(stops.filter((x) => x.via).length, ['نقطة تشكيل واحدة', 'نقطتا تشكيل', 'نقاط تشكيل', 'نقطة تشكيل'], ['shaping point', 'shaping points'])}. ${tx('اضغط النقطة البيضاء على الخريطة لحذفها.', 'Press a white dot on the map to remove it.')}`}</small>}
-        {!loop && <div className="btns" style={{ marginTop: 8 }}>
-          <button className="btn" onClick={() => setAdding(!adding)}><Plus size={18} />{stops.length < 2 ? tx('أضف نقطة', 'Add a point') : tx('محطة', 'Stop')}</button>
-          {stops.length === 2 && <button className="btn" onClick={() => setStops([...stops].reverse())}><ArrowDownUp size={18} />{tx('اعكس', 'Swap')}</button>}
-          {stops.filter((x) => !x.via).length > 3 && <button className="btn" disabled={busy} onClick={() => void optimize()}><ListOrdered size={18} />{tx('رتّب المحطات', 'Order stops')}</button>}
-        </div>}
-        {adding && <div style={{ marginTop: 12 }}><SearchBox autoFocus onPick={(p) => { setAdding(false); addStop(p, stops.length < 2 ? 'end' : 'via'); }} />{!TRIAL && !stops.length && <button className="btn wide" onClick={() => void myLocation().then((p) => { if (p) { setAdding(false); addStop({ point: p, name: tx('موقعي', 'My location') }, 'start'); } })}>{tx('استخدم موقعي', 'Use my location')}</button>}</div>}
-        {loop && <button className="btn wide" style={{ marginTop: 8 }} onClick={() => { set({ loop: { ...loop, seed: loop.seed + 100 } }); void replan(true); }}><RotateCcw size={18} />{tx('اقترح جولة أخرى', 'Suggest another loop')}</button>}
       </div>
 
       {planning && <div className="msg" role="status">{tx('نحسب المسارات التي تحقق تفضيلاتك…', 'Finding routes that fit your preferences…')}</div>}
@@ -66,15 +55,17 @@ export function RoutePanel() {
       {plan?.status === 'infeasible' && <Infeasible list={plan.relaxations} />}
       {plan?.status === 'overBudget' && <div className="msg warn">{tx(`قيودك الممنوعة تحتاج إلى وقت أطول من الحد الإضافي (${budgetText(s.draft.budget)}).`, `Your forbidden items need more than the extra time you allowed (${budgetText(s.draft.budget)}).`)} <button className="btn" onClick={() => openPanel('prefs')}>{tx('عدّل الحد', 'Change the limit')}</button></div>}
 
+      {!!plan?.unmet?.length && <div className="msg warn" data-testid="unmet">{tx('لا يوجد في بيانات الخريطة طريق بين النقطتين يخلو تمامًا من: ', 'In the map data, no road between these points is entirely free of: ')}{plan.unmet.map((x) => L(PREF[x].label)).join('، ')}. {tx('طبقنا بقية طلباتك كاملة، وقللنا هذه إلى أقل حد.', 'Everything else you asked for is applied in full, and these are kept to a minimum.')}</div>}
       {plan && plan.routes.length > 0 && <div className="stack" role="radiogroup" aria-label={tx('المسارات', 'Routes')} style={{ opacity: planning ? 0.5 : 1 }}>
         {plan.routes.map((x) => <button key={x.id} role="radio" aria-checked={x.id === s.routeId} className={`alt ${x.role}`} data-role={x.role} onClick={() => { set({ routeId: x.id, highlight: null }); void persistSession(); }}>
-          <span className="top"><span className="time">{dur(x.timeMs)}</span><span>{dist(x.distance)}</span><span className="role">{roleName(x)}</span></span>
-          <span className="facts">{[!loop && x.role !== 'fastest' ? plus(x.extraMs, x.timeMs) : '', tx(`تطابق ${x.analysis.match}%`, `${x.analysis.match}% match`), x.analysis.metrics.bridges.value ? cnt(x.analysis.metrics.bridges.value, ['جسر واحد', 'جسران', 'جسور', 'جسرًا'], ['bridge', 'bridges']) : '', x.analysis.metrics.tunnels.value ? cnt(x.analysis.metrics.tunnels.value, ['نفق واحد', 'نفقان', 'أنفاق', 'نفقًا'], ['tunnel', 'tunnels']) : '', x.analysis.metrics.turns.value ? cnt(x.analysis.metrics.turns.value, ['انعطاف واحد', 'انعطافان', 'انعطافات', 'انعطافًا'], ['turn', 'turns']) : ''].filter(Boolean).join('، ')}</span>
+          <span className="top"><span className="time">{dur(x.timeMs)}</span><span>{dist(x.distance)}</span><span className="role">{roleName(x, plan)}</span></span>
+          <span className="facts">{[!loop && x.role !== 'fastest' ? plus(x.extraMs, x.timeMs) : '', tx(`تطابق ${x.analysis.match}%`, `${x.analysis.match}% match`), x.analysis.metrics.bridges.value ? cnt(x.analysis.metrics.bridges.value, ['جسر كبير واحد', 'جسران كبيران', 'جسور كبيرة', 'جسرًا كبيرًا'], ['large bridge', 'large bridges']) : s.draft.levels.bridges && s.draft.levels.bridges !== 'allow' ? tx('بلا جسور كبيرة', 'no large bridges') : '', x.analysis.metrics.smallBridges?.value ? cnt(x.analysis.metrics.smallBridges.value, ['جسر صغير واحد', 'جسران صغيران', 'جسور صغيرة', 'جسرًا صغيرًا'], ['small bridge', 'small bridges']) : '', x.analysis.metrics.tunnels.value ? cnt(x.analysis.metrics.tunnels.value, ['نفق واحد', 'نفقان', 'أنفاق', 'نفقًا'], ['tunnel', 'tunnels']) : s.draft.levels.tunnels && s.draft.levels.tunnels !== 'allow' ? tx('بلا أنفاق', 'no tunnels') : '', x.analysis.metrics.turns.value ? cnt(x.analysis.metrics.turns.value, ['انعطاف واحد', 'انعطافان', 'انعطافات', 'انعطافًا'], ['turn', 'turns']) : ''].filter(Boolean).join('، ')}</span>
         </button>)}
       </div>}
       {r && <>
         <div className="btns">{TRIAL ? <button className="btn main" onClick={() => startNav(true)}><Navigation size={18} />{tx('محاكاة الملاحة', 'Simulate navigation')}</button> : <button className="btn main" onClick={() => startNav(false)}><Navigation size={18} />{tx('ابدأ الملاحة', 'Start navigation')}</button>}<button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
         {r.role === 'fastest' && <div className="msg warn">{tx('هذا المسار للمقارنة ولا يراعي تفضيلاتك أو استبعاداتك.', 'This one is for comparison. It ignores your preferences and exclusions.')}</div>}
+        <Structures r={r} />
         <Departure />
         <div className="btns">
           <button className="btn" aria-pressed={s.locked} onClick={() => { set({ locked: !s.locked }); void persistSession(); }}>{s.locked ? <Lock size={18} /> : <LockOpen size={18} />}{s.locked ? tx('مقفل', 'Locked') : tx('اقفل المسار', 'Lock route')}</button>
@@ -91,6 +82,22 @@ export function RoutePanel() {
       {plan && <Notes />}
       <button className="btn wide" onClick={() => openPanel('prefs')}><SlidersHorizontal size={18} />{tx('عدّل التفضيلات', 'Edit preferences')}</button>
     </Body></>;
+}
+/** Every bridge and tunnel of the selected route with the facts the map records about it. Heights are rarely recorded, and that is said. */
+function Structures({ r }: { r: Route }) {
+  const avoiding = useStore((s) => (s.draft.levels.bridges ?? 'allow') !== 'allow'), list = r.features.filter((f) => f.type === 'smallBridge' || f.type === 'bridge' || f.type === 'tunnel'), small = list.filter((f) => f.type === 'smallBridge');
+  if (!list.length) return null;
+  const facts = (f: RouteFeature) => {
+    const x = f.facts ?? {}, m = (v?: string) => (v && /^[\d.]+$/.test(v) ? tx(`${v} م`, `${v} m`) : v), over = x.over === 'water' ? tx('يمر فوق مجرى ماء', 'over a watercourse') : x.over === 'road' ? tx('يعلو طريقًا', 'over a road') : x.over === 'rail' ? tx('يعلو سكة حديد', 'over a railway') : '';
+    return [tx(`الطول ${Math.round(f.lengthM).toLocaleString('en')} م`, `length ${Math.round(f.lengthM)} m`), over && x.overName ? `${over} (${x.overName})` : over,
+      f.type === 'tunnel' ? (x.maxheight ? tx(`أقصى ارتفاع للمركبة ${m(x.maxheight)}`, `max vehicle height ${m(x.maxheight)}`) : tx('أقصى ارتفاع للمركبة غير مسجّل', 'vehicle height limit not recorded')) : x.height ? tx(`الارتفاع ${m(x.height)}`, `height ${m(x.height)}`) : tx('الارتفاع غير مسجّل في الخريطة', 'height not recorded'),
+      x.layer && f.type !== 'tunnel' && (Number(x.layer) > 1 ? tx(`المستوى ${x.layer} فوق الأرض`, `level ${x.layer} above ground`) : tx('مستوى واحد فوق الأرض', 'one level above ground')), x.width && tx(`العرض ${m(x.width)}`, `width ${m(x.width)}`), x.lanes && tx(`المسارات ${x.lanes}`, `${x.lanes} lanes`),
+      x.maxspeed && tx(`السرعة ${x.maxspeed} كم/س`, `limit ${x.maxspeed} km/h`), x.maxweight && tx(`أقصى وزن ${x.maxweight} طن`, `max weight ${x.maxweight} t`), tx(`على بعد ${dist(f.alongM)} من البداية`, `${dist(f.alongM)} from the start`)].filter(Boolean).join('، ');
+  };
+  return <Section title={tx('الجسور والأنفاق على هذا المسار', 'Bridges and tunnels on this route')}>
+    {avoiding && small.length > 0 && !list.some((f) => f.type === 'bridge') && <div className="msg good" data-testid="small-bridges">{cnt(small.length, ['في هذا المسار جسر صغير واحد فقط', 'في هذا المسار جسران صغيران فقط', 'جسور صغيرة فقط في هذا المسار', 'جسرًا صغيرًا فقط في هذا المسار'], ['small bridge only on this route', 'small bridges only on this route'])}. {small.length === 1 ? tx('لا يعلو طريقًا، ولا يوجد في المسار جسر كبير مثل جسور الدائري.', 'It passes over no road, and there is no large flyover.') : tx('لا يعلو أي منها طريقًا، ولا يوجد في المسار جسر كبير مثل جسور الدائري.', 'None passes over a road, and there is no large flyover.')}</div>}
+    <div data-testid="structures">{[...small, ...list.filter((f) => f.type !== 'smallBridge')].slice(0, 15).map((f, i) => <button key={i} className="row" onClick={() => { set({ highlight: f.type, sheet: 'half' }); fly(f.at, 16); }}><span className="grow"><span className="t">{f.type === 'smallBridge' ? tx('جسر صغير', 'Small bridge') : f.type === 'bridge' ? tx('جسر كبير', 'Large bridge') : tx('نفق', 'Tunnel')}{f.facts?.name && <>: <bdi>{f.facts.name}</bdi></>}</span><small>{facts(f)}</small></span></button>)}</div>
+  </Section>;
 }
 function Notes() {
   const plan = useStore((s) => s.plan)!;
@@ -118,7 +125,7 @@ function Infeasible({ list }: { list: Relaxation[] }) {
 
 type MK = keyof Route['analysis']['metrics'];
 const ROWS: { k: MK; t: [string, string]; f?: FeatureType; fmt?: (n: number) => string }[] = [
-  { k: 'bridges', t: ['الجسور', 'Bridges'], f: 'bridge' }, { k: 'tunnels', t: ['الأنفاق', 'Tunnels'], f: 'tunnel' }, { k: 'tunnelLengthM', t: ['طول الأنفاق', 'Tunnel length'], f: 'tunnel', fmt: (n) => dist(n) },
+  { k: 'bridges', t: ['الجسور الكبيرة', 'Large bridges'], f: 'bridge' }, { k: 'smallBridges', t: ['الجسور الصغيرة وعبّارات الأودية', 'Small bridges'], f: 'smallBridge' }, { k: 'tunnels', t: ['الأنفاق', 'Tunnels'], f: 'tunnel' }, { k: 'tunnelLengthM', t: ['طول الأنفاق', 'Tunnel length'], f: 'tunnel', fmt: (n) => dist(n) },
   { k: 'bumps', t: ['المطبات', 'Speed bumps'], f: 'bump' }, { k: 'roundabouts', t: ['الدوارات', 'Roundabouts'], f: 'roundabout' }, { k: 'signals', t: ['الإشارات', 'Signals'], f: 'signal' }, { k: 'turns', t: ['الانعطافات', 'Turns'], f: 'turn' }, { k: 'lefts', t: ['الانعطافات اليسرى', 'Left turns'], f: 'left' }, { k: 'uturns', t: ['الدوران للخلف', 'U-turns'], f: 'uturn' }, { k: 'merges', t: ['الاندماجات', 'Merges'], f: 'merge' },
   { k: 'pavedPct', t: ['الطرق المعبدة', 'Paved'], fmt: (n) => `${n}%` }, { k: 'dirtPct', t: ['الطرق الترابية', 'Dirt'], f: 'dirt', fmt: (n) => `${n}%` }, { k: 'narrowPct', t: ['الطرق الضيقة', 'Narrow'], f: 'narrow', fmt: (n) => `${n}%` }, { k: 'litPct', t: ['الطرق المضاءة', 'Lit'], f: 'unlit', fmt: (n) => `${n}%` },
   { k: 'ascendM', t: ['مجموع الصعود', 'Climb'], fmt: (n) => tx(`${n} م`, `${n} m`) }, { k: 'descendM', t: ['مجموع النزول', 'Descent'], fmt: (n) => tx(`${n} م`, `${n} m`) }, { k: 'maxSlopePct', t: ['أشد ميل', 'Steepest slope'], f: 'steep', fmt: (n) => `${n}%` },
@@ -129,7 +136,8 @@ const CLASS: Record<string, [string, string, string]> = { motorway: ['سريع',
 export function Analysis() {
   const s = useStore((x) => x), routes = s.plan?.routes ?? [], r = activeRoute(s), fuel = activeVehicle(s).fuel, [wx, setWx] = useState<{ t: string; v: string }[] | null>(null);
   if (!r || !s.plan) return <><Head title={tx('تحليل المسار', 'Route analysis')} back="home" /><Body><Empty>{tx('احسب مسارًا أولًا لعرض تحليله.', 'Get a route first to see its analysis.')}</Empty></Body></>;
-  const show = (m: Metric, row: (typeof ROWS)[number], x: Route) => {
+  const show = (m: Metric | undefined, row: (typeof ROWS)[number], x: Route) => {
+    if (!m) return <span className="unk">{tx('غير معروف', 'Unknown')}</span>; // routes saved by an earlier version
     if (m.value === null) return <span className="unk">{missing(m)}</span>;
     const t = row.k === 'fuelUse' ? `${m.value} ${fuel === 'electric' ? tx('ك.و.س', 'kWh') : tx('لتر', 'L')}` : row.fmt ? row.fmt(m.value) : String(m.value);
     const low = m.coverage !== null && m.coverage < 0.995 ? <small className="unk">{tx(`من ${Math.round(m.coverage * 100)}% معروفة`, `of ${Math.round(m.coverage * 100)}% known`)}</small> : null;
@@ -141,9 +149,9 @@ export function Analysis() {
     try { const w = await api.api<{ samples: { time: string; tempC: number | null; precipMm: number | null; windKmh: number | null; visibilityM: number | null }[] }>('POST', '/api/weather', { points: pts.map((at, i) => ({ at, time: new Date(t0 + (r.timeMs * i) / (n - 1)).toISOString() })) }); setWx(w.samples.map((x) => ({ t: clock(x.time), v: [x.tempC == null ? '' : `${Math.round(x.tempC)}°`, x.precipMm == null ? '' : tx(`مطر ${x.precipMm} مم`, `rain ${x.precipMm} mm`), x.windKmh == null ? '' : tx(`رياح ${Math.round(x.windKmh)} كم/س`, `wind ${Math.round(x.windKmh)} km/h`)].filter(Boolean).join('، ') || tx('غير معروف', 'Unknown') }))); } catch (e) { toast(errText(e), 'bad'); }
   };
   return <><Head title={tx('تحليل المسار', 'Route analysis')} back="route" /><Body>
-    <div className="chips" role="radiogroup" aria-label={tx('المسار', 'Route')}>{routes.map((x) => <button key={x.id} className="chip" role="radio" aria-checked={x.id === r.id} onClick={() => set({ routeId: x.id, highlight: null })}>{x.role === 'preferred' ? tx('تفضيلاتك', 'Yours') : x.role === 'fastest' ? tx('الأسرع', 'Fastest') : tx('بديل', 'Alternative')} {dur(x.timeMs)}</button>)}</div>
+    <div className="chips" role="radiogroup" aria-label={tx('المسار', 'Route')}>{routes.map((x) => <button key={x.id} className="chip" role="radio" aria-checked={x.id === r.id} onClick={() => set({ routeId: x.id, highlight: null })}>{x.role === 'full' ? tx('تفضيلاتك كاملة', 'All avoided') : x.role === 'preferred' ? tx('تفضيلاتك', 'Yours') : x.role === 'fastest' ? tx('الأسرع', 'Fastest') : tx('بديل', 'Alternative')} {dur(x.timeMs)}</button>)}</div>
     {feats.length > 0 && <Section title={`${tx(...FEATURE[s.highlight!])} (${feats.length})`}><div className="chips">{feats.slice(0, 40).map((f, i) => <button key={i} className="chip" onClick={() => { fly(f.at, 16); set({ sheet: 'half' }); }}>{f.label ? <bdi>{f.label}</bdi> : tx(`عند ${dist(f.alongM)}`, `at ${dist(f.alongM)}`)}</button>)}</div></Section>}
-    <div className="wrap"><table className="tbl" data-testid="analysis"><thead><tr><th scope="col">{tx('المؤشر', 'Metric')}</th>{routes.map((x) => <th scope="col" key={x.id}>{x.role === 'preferred' ? tx('تفضيلاتك', 'Yours') : x.role === 'fastest' ? tx('الأسرع', 'Fastest') : tx('بديل', 'Alternative')}</th>)}</tr></thead><tbody>
+    <div className="wrap"><table className="tbl" data-testid="analysis"><thead><tr><th scope="col">{tx('المؤشر', 'Metric')}</th>{routes.map((x) => <th scope="col" key={x.id}>{x.role === 'full' ? tx('تفضيلاتك كاملة', 'All avoided') : x.role === 'preferred' ? tx('تفضيلاتك', 'Yours') : x.role === 'fastest' ? tx('الأسرع', 'Fastest') : tx('بديل', 'Alternative')}</th>)}</tr></thead><tbody>
       <tr><th scope="row">{tx('الزمن', 'Time')}</th>{routes.map((x) => <td key={x.id}>{dur(x.timeMs)}{!s.loop && x.role !== 'fastest' && <small className="unk">{plus(x.extraMs, x.timeMs)}</small>}</td>)}</tr>
       <tr><th scope="row">{tx('المسافة', 'Distance')}</th>{routes.map((x) => <td key={x.id}>{dist(x.distance)}</td>)}</tr>
       <tr><th scope="row">{tx('التطابق مع تفضيلاتك', 'Preference match')}</th>{routes.map((x) => <td key={x.id}>{x.analysis.match}%<small className="unk">{tx(`ثقة ${x.analysis.matchConfidence}%`, `${x.analysis.matchConfidence}% confidence`)}</small></td>)}</tr>

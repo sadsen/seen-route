@@ -2,21 +2,22 @@ import { TRIAL } from '../trial/flag.ts';
 import { ask as confirmed } from './ask.ts';
 import { Bot, Briefcase, Car, ChevronLeft, ChevronRight, CircleSlash, CloudDownload, Flag, Gauge, History, House, Info, Layers as LayersIcon, MapPin, MapPinned, Mic, Navigation, PenLine, Plus, RefreshCw, Settings as Cog, Share2, Star, ThumbsDown, ThumbsUp, Trash2, Undo2, UserRound, Waypoints } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { circle, meters, parseCommand, PREF, PREFS, suggest, tripStats, vehiclePreset, type Exclusion, type Goal, type ParsedCommand, type Place, type PrefId, type Vehicle } from '@seen/core';
+import { circle, meters, parseCommand, PREF, PREFS, suggest, tripStats, vehiclePreset, type Exclusion, type Goal, type ParsedCommand, type Place, type PrefId, type Stop, type Vehicle } from '@seen/core';
 import * as api from '../data/api.ts';
-import { addStop, applyCommand, errText, excludeStreet, feelStreet, goTo, myLocation, patchDraft, replan, saveDraftAs, setLevel, setStops, shareStop, useProfile } from '../data/actions.ts';
+import { addStop, applyCommand, errText, excludeStreet, feelStreet, goTo, HERE, myLocation, patchDraft, replan, saveDraftAs, setLevel, setStops, shareStop, useProfile } from '../data/actions.ts';
 import { activeRoute, activeVehicle, get, persistSession, profiles, remove, save, set, setSettings, toast, tx, uid, useStore, vehicles, type Entrance, type Panel } from '../data/store.ts';
 import * as db from '../data/db.ts';
 import { platform } from '../platform/index.ts';
 import { fit } from '../map/MapView.tsx';
-import { kindName, SearchBox } from './Search.tsx';
+import { kindName } from './Search.tsx';
+import { Directions } from './Directions.tsx';
 import { Body, budgetText, Close, cnt, Coord, day, dist, dur, Empty, Field, Head, L, LevelSeg, Num, openPanel, Section, Seg, Switch } from './kit.tsx';
 
 // ---------- home ----------
 export function HomePanel() {
   const s = useStore((x) => x), tips = s.settings.learning ? suggest(s.items.tweak, s.draft.levels).filter((x) => !s.settings.dismissed.includes(`${x.pref}|${x.level}`)) : [];
   return <><Head title={tx('إلى أين؟', 'Where to?')} /><Body>
-    <SearchBox onPick={(p) => set({ picked: p, panel: 'point', sheet: 'half' })} />
+    <Directions />
     {!s.settings.onboarded && <div className="box stack"><strong>{tx('الطريق الذي يناسبك، وليس بالضرورة الأسرع.', 'The route that suits you, not always the fastest.')}</strong><span>{tx('حدد ما تريد تجنبه أو منعه، ثم اختر وجهتك. كل شيء يُحفظ على جهازك فقط.', 'Set what to avoid or forbid, then pick a destination. Everything stays on this device.')}</span><div className="btns"><button className="btn main" onClick={() => { setSettings({ onboarded: true }); openPanel('prefs'); }}>{tx('حدد تفضيلاتك', 'Set preferences')}</button><button className="btn" onClick={() => setSettings({ onboarded: true })}>{tx('لاحقًا', 'Later')}</button></div></div>}
     {tips[0] && <div className="box stack"><span>{tx(`عدّلت «${L(PREF[tips[0].pref].label)}» إلى «${tips[0].level === 'avoid' ? 'يفضل تجنبه' : 'مسموح'}» ${cnt(tips[0].times, ['مرة', 'مرتين', 'مرات', 'مرة'], ['time', 'times'])}. هل تعتمده؟`, `You changed “${L(PREF[tips[0].pref].label)}” to “${tips[0].level}” ${tips[0].times} times. Keep it?`)}</span><div className="btns"><button className="btn main" onClick={() => { const t = tips[0]!; setLevel(t.pref, t.level); }}>{tx('اعتمد', 'Keep it')}</button><button className="btn" onClick={() => setSettings({ dismissed: [...s.settings.dismissed, `${tips[0]!.pref}|${tips[0]!.level}`] })}>{tx('لا', 'No')}</button></div></div>}
     {s.plan && s.stops.length > 0 && <button className="row" onClick={() => set({ panel: 'route' })}><Navigation size={20} /><span className="grow"><span className="t">{tx('مسارك الحالي', 'Current route')}</span><small><bdi>{s.stops.at(-1)?.name}</bdi></small></span></button>}
@@ -174,14 +175,14 @@ export function ProfilesPanel() {
 
 // ---------- loop & services ----------
 export function LoopPanel() {
-  const [min, setMin] = useState(60), [km, setKm] = useState(40), [by, setBy] = useState<'t' | 'd'>('t'), [h, setH] = useState(''), stops = useStore((s) => s.stops);
-  const go = async () => { let st = stops[0]; if (!st) { const me = await myLocation(); if (!me) return; st = { point: me, name: tx('موقعي', 'My location') }; } set({ loop: { ...(by === 't' ? { minutes: min } : { km }), ...(h ? { heading: Number(h) } : {}), seed: 1 }, stops: [st], panel: 'route', sheet: 'half', plan: null }); if (!get().draftDirty && get().draft.id === get().settings.defaultProfileId) useProfile('explore'); void replan(true); };
+  const [min, setMin] = useState(60), [km, setKm] = useState(40), [by, setBy] = useState<'t' | 'd'>('t'), [h, setH] = useState(''), needStart = useStore((s) => s.needStart), stops = useStore((s) => s.stops);
+  const go = async () => { let st: Stop | undefined = needStart ? undefined : stops[0]; if (!st) { const me = await myLocation(); if (!me) return; st = { point: me, name: HERE() }; } set({ loop: { ...(by === 't' ? { minutes: min } : { km }), ...(h ? { heading: Number(h) } : {}), seed: 1 }, stops: [st], panel: 'route', sheet: 'half', plan: null }); if (!get().draftDirty && get().draft.id === get().settings.defaultProfileId) useProfile('explore'); void replan(true); };
   return <><Head title={tx('جولة ترفيهية', 'Leisure loop')} back="home" /><Body>
     <span>{tx('جولة تعود إلى نقطة البداية وتراعي تفضيلاتك.', 'A drive that returns to where it starts and follows your preferences.')}</span>
     <Seg label={tx('حسب', 'By')} value={by} onPick={setBy} options={[{ v: 't', t: tx('المدة', 'Duration') }, { v: 'd', t: tx('المسافة', 'Distance') }]} />
     {by === 't' ? <Num label={tx('المدة (دقيقة)', 'Minutes')} value={min} min={10} max={600} step={5} set={setMin} /> : <Num label={tx('المسافة (كم)', 'Kilometres')} value={km} min={3} max={600} set={setKm} />}
     <Field label={tx('الاتجاه', 'Direction')}><select className="input" value={h} onChange={(e) => setH(e.target.value)}><option value="">{tx('أي اتجاه', 'Any')}</option><option value="0">{tx('الشمال', 'North')}</option><option value="90">{tx('الشرق', 'East')}</option><option value="180">{tx('الجنوب', 'South')}</option><option value="270">{tx('الغرب', 'West')}</option></select></Field>
-    <small>{tx('البداية', 'Start')}: <bdi>{stops[0]?.name ?? tx('موقعي الحالي', 'my current location')}</bdi></small><button className="btn main" onClick={() => void go()}>{tx('أنشئ الجولة', 'Create loop')}</button>
+    <small>{tx('البداية', 'Start')}: <bdi>{(needStart ? undefined : stops[0]?.name) ?? tx('موقعي الحالي', 'my current location')}</bdi></small><button className="btn main" onClick={() => void go()}>{tx('أنشئ الجولة', 'Create loop')}</button>
   </Body></>;
 }
 const SERVICES = ['fuel', 'charging', 'mosque', 'restaurant', 'cafe', 'rest_area', 'toilets', 'supermarket', 'workshop', 'hospital', 'lodging', 'viewpoint'];
