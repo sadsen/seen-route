@@ -66,7 +66,7 @@ export function setSettings(p: Partial<Settings>) { set((s) => ({ settings: { ..
 let t: ReturnType<typeof setTimeout> | undefined;
 /** `now` for choices the user just made; the rest (map moves) is written at most every 250 ms. */
 export function persistSession(now = false) {
-  const write = () => { clearTimeout(t); t = undefined; const s = state; return db.putItem({ kind: 'session', id: 'main', updatedAt: Date.now(), data: { settings: s.settings, draft: s.draft, draftDirty: s.draftDirty, stops: s.needStart ? [] : s.stops, plan: s.plan, routeId: s.routeId, locked: s.locked, view: s.settings.history ? s.view : undefined } }).catch(() => {}); };
+  const write = () => { clearTimeout(t); t = undefined; const s = state; return db.putItem({ kind: 'session', id: 'main', updatedAt: Date.now(), data: { settings: s.settings, draft: s.draft, draftDirty: s.draftDirty, stops: s.needStart ? [] : s.stops, plan: s.plan, planV: PLAN_V, routeId: s.routeId, locked: s.locked, view: s.settings.history ? s.view : undefined } }).catch(() => {}); };
   if (now) return write();
   t ??= setTimeout(write, 250);
 }
@@ -74,8 +74,10 @@ export async function reload() {
   const rows = await db.allItems(), items = emptyItems() as Record<string, unknown[]>;
   let sess: Partial<State> = {};
   for (const r of rows) { if (r.kind === 'session') sess = (r.data ?? {}) as Partial<State>; else if (!r.deleted && r.kind in items) items[r.kind]!.push(r.data); }
-  set({ items: items as unknown as State['items'], settings: { ...DEFAULT_SETTINGS, ...(sess.settings ?? {}) }, ...(sess.draft ? { draft: sess.draft, draftDirty: !!sess.draftDirty } : {}), ...(sess.stops?.length ? { stops: sess.stops, plan: sess.plan ?? null, routeId: sess.routeId ?? null, locked: !!sess.locked, stale: false } : {}), ...(sess.view ? { view: sess.view } : {}), ready: true });
+  set({ items: items as unknown as State['items'], settings: { ...DEFAULT_SETTINGS, ...(sess.settings ?? {}) }, ...(sess.draft ? { draft: sess.draft, draftDirty: !!sess.draftDirty } : {}), ...(sess.stops?.length ? { stops: sess.stops, plan: sess.plan ?? null, routeId: sess.routeId ?? null, locked: !!sess.locked, stale: !!sess.plan && (sess as { planV?: number }).planV !== PLAN_V } : {}), ...(sess.view ? { view: sess.view } : {}), ready: true });
 }
+/** Raise when road data or planning change: routes stored by an older version are then calculated again on opening. */
+export const PLAN_V = 2;
 export const profiles = (s: State) => [...(s.config?.profiles ?? DEFAULT_PROFILES).filter((p) => !s.items.profile.some((x) => x.id === p.id)), ...s.items.profile];
 export const vehicles = (s: State): Vehicle[] => (s.items.vehicle.length ? s.items.vehicle : [DEFAULT_VEHICLE]);
 export const activeVehicle = (s: State) => vehicles(s).find((v) => v.id === s.settings.vehicleId) ?? vehicles(s)[0]!;

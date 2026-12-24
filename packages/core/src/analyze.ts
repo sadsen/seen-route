@@ -50,6 +50,7 @@ export function findFeatures(path: EnginePath, segs: Segment[], nodes: RoadNode[
   };
   runs('bridge', (a) => PREF.bridges.isBad!(a, params));
   runs('smallBridge', (a) => PREF.smallBridges.isBad!(a, params));
+  runs('crossing', (a) => PREF.crossings.isBad!(a, params));
   runs('tunnel', (a) => val(a, 'road_environment') === 'TUNNEL');
   runs('ferry', (a) => val(a, 'road_environment') === 'FERRY');
   runs('dirt', (a) => PREF.dirt.isBad!(a, params) || PREF.sand.isBad!(a, params));
@@ -92,7 +93,7 @@ export function findFeatures(path: EnginePath, segs: Segment[], nodes: RoadNode[
   const isSmall = (s: string) => /(^|;)small=1/.test(s);
   for (const n of nodes ?? []) {
     if (n.type !== 'bridge' && n.type !== 'tunnel') continue;
-    const type = n.type === 'tunnel' ? 'tunnel' : isSmall(n.subtype) ? 'smallBridge' : 'bridge';
+    const type = n.type === 'tunnel' ? 'tunnel' : /(^|;)cross=1/.test(n.subtype) ? 'crossing' : isSmall(n.subtype) ? 'smallBridge' : 'bridge';
     const f = out.find((x) => x.type === type && n.alongM >= x.alongM - 5 && n.alongM <= x.alongM + x.lengthM + 5); if (!f) continue;
     const facts = Object.fromEntries(n.subtype.split(';').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]).filter(([k]) => k));
     if (!f.facts || Number(facts.len) > Number(f.facts.len)) { f.facts = facts; f.label = facts.name || undefined; }
@@ -168,6 +169,7 @@ export function analyze(path: EnginePath, profile: DrivingProfile, nodes: RoadNo
     metrics: {
       bridges: counted(count('bridge'), 'noneRecorded'),
       smallBridges: counted(count('smallBridge'), 'noneRecorded'),
+      crossings: counted(count('crossing'), 'noneRecorded'),
       tunnels: counted(tunnels.length, 'noneRecorded'),
       tunnelLengthM: tunnels.length ? measured(Math.round(tunnels.reduce((n, t) => n + t.lengthM, 0)), null) : { value: null, state: 'noneRecorded', coverage: null },
       bumps: nodes ? counted(count('bump'), 'unknown') : UNKNOWN,

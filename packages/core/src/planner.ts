@@ -9,7 +9,9 @@ export function budgetLimitMs(b: Budget, fastestMs: number): number {
   return b.kind === 'none' ? Infinity : b.kind === 'minutes' ? fastestMs + b.value * 60000 : fastestMs * (1 + b.value / 100);
 }
 /** Avoided things a driver wants to be rid of completely, most important first: when they cannot all be kept out, the last ones give way first. */
-const KEEP_OUT: PrefId[] = ['bridges', 'elevatedBridges', 'tunnels', 'motorways', 'tolls', 'ferries', 'flood', 'smallBridges'];
+const KEEP_OUT: PrefId[] = ['bridges', 'elevatedBridges', 'tunnels', 'motorways', 'tolls', 'ferries', 'flood', 'smallBridges', 'crossings'];
+/** Seconds worth one kilometre when things are kept out: nobody drives many kilometres around to save a minute. */
+const PER_KM = 90;
 const isMiss = (e: unknown) => e instanceof EngineError && (e.code === 'NO_ROUTE' || e.code === 'POINT_NOT_FOUND');
 const T = (ar: string, en: string): Text => ({ ar, en });
 
@@ -19,7 +21,7 @@ export async function planRoute(engine: RoutingEngine & Partial<PlacesProvider>,
   const exclusions = activeExclusions(req.exclusions ?? [], at, req.tzOffsetMin);
   const [meta, caps] = await Promise.all([engine.meta(), engine.capabilities()]);
   const p = req.profile;
-  const full: CostPlan = { goal: p.goal, strength: 1, levels: p.levels, params: p.params, unknown: p.unknown, vehicle: req.vehicle, exclusions, hazards: req.hazards ?? [], preferredWays: req.preferredWays };
+  const full: CostPlan = { goal: p.goal, strength: 1, levels: p.levels, params: p.params, unknown: p.unknown, vehicle: req.vehicle, exclusions, hazards: req.hazards ?? [], preferredWays: req.preferredWays, ...(KEEP_OUT.some((id) => p.levels[id] === 'forbid') ? { perKmSec: PER_KM } : {}) };
   const bare: CostPlan = { goal: 'fastest', strength: 0, levels: { closures: p.levels.closures, traffic: p.levels.traffic }, params: DEFAULT_PARAMS, unknown: 'allow', vehicle: req.vehicle, exclusions: [], hazards: full.hazards };
   const query = (cost: CostPlan, extra: Partial<EngineQuery> = {}): EngineQuery => ({ stops: req.stops, cost, lang: req.lang, ...extra });
   const notes: Text[] = [];
@@ -53,7 +55,8 @@ export async function planRoute(engine: RoutingEngine & Partial<PlacesProvider>,
   let best = wish?.path ?? first.paths[0]!, strength = wish?.cost.strength ?? 1, status: PlanResult['status'] = 'ok';
   const limit = fastest ? budgetLimitMs(p.budget, fastest.timeMs) + 500 : Infinity;
   if (best.timeMs > limit) {
-    const hard = (await engine.route(query({ ...full, strength: 0 }))).paths[0]!;
+    let hard = (await engine.route(query({ ...full, strength: 0 }))).paths[0]!;
+    if (hard.timeMs > limit && full.perKmSec) { const quick = (await engine.route(query({ ...full, perKmSec: undefined, strength: 0 }))).paths[0]!; if (quick.timeMs <= limit) { hard = quick; delete full.perKmSec; } }
     if (hard.timeMs > limit) { status = 'overBudget'; best = hard; strength = 0; }
     else ({ path: best, strength } = await scaled(full, first.paths[0]!, hard, limit));
   }
@@ -99,7 +102,7 @@ async function keepOut(engine: RoutingEngine, query: (c: CostPlan) => EngineQuer
   if (!wanted.length) return null;
   const attempt = async (keep: PrefId[]) => {
     const levels = { ...p.levels, ...Object.fromEntries(keep.map((id) => [id, 'forbid' as const])) };
-    const cost: CostPlan = { ...full, levels, minimize: wanted.filter((id) => !keep.includes(id)), perKmSec: 90 };
+    const cost: CostPlan = { ...full, levels, minimize: wanted.filter((id) => !keep.includes(id)), perKmSec: PER_KM };
     const path = (await engine.route(query(cost)).catch((e) => { if (isMiss(e)) return null; throw e; }))?.paths[0];
     // a stop that lies on such a road must not be moved to another one
     if (!path || path.waypoints.some((w, i) => soft.waypoints[i] && meters(w, soft.waypoints[i]!) > 150) || brokenConstraints(path, { levels, params: p.params }, exclusions).length) return null;

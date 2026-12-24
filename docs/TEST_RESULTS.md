@@ -4,15 +4,15 @@
 
 ## الملخص التنفيذي
 
-آخر تشغيل كامل في 2026-12-23: نجح 196، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
+آخر تشغيل كامل في 2026-12-24: نجح 203، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
 
 | المجموعة | نجح | فشل | متجاوز |
 |---|---|---|---|
-| المنطق المشترك | 47 | 0 | 0 |
+| المنطق المشترك | 48 | 0 | 0 |
 | المحرك على شبكة اصطناعية | 27 | 0 | 0 |
 | الواجهة البرمجية | 16 | 0 | 0 |
-| الرياض ببيانات حقيقية | 29 | 0 | 0 |
-| المتصفح (جوال وسطح مكتب) | 77 | 0 | 3 |
+| الرياض ببيانات حقيقية | 33 | 0 | 0 |
+| المتصفح (جوال وسطح مكتب) | 79 | 0 | 3 |
 
 المتجاوز مقصود: اختبارا الحساب والإدارة يكفيهما سطح المكتب، ولسحب المسار اختبار بالفأرة على سطح المكتب وآخر باللمس على الجوال.
 
@@ -20,8 +20,8 @@
 
 | الواجهة | ظهور التطبيق | اكتمال الخريطة | فتح رابط حتى ظهور المسار |
 |---|---|---|---|
-| جوال | 552 مللي ثانية | 1709 مللي ثانية | 749 مللي ثانية |
-| سطح مكتب | 368 مللي ثانية | 1558 مللي ثانية | 585 مللي ثانية |
+| جوال | 509 مللي ثانية | 1591 مللي ثانية | 630 مللي ثانية |
+| سطح مكتب | 408 مللي ثانية | 1669 مللي ثانية | 777 مللي ثانية |
 
 ## فحوص أُجريت يدويًا
 
@@ -53,6 +53,7 @@
 - ✓ لا تدخلني داخل الأحياء
 - ✓ finds a searched destination and asks for confirmation
 - ✓ English
+- ✓ عبور الشارع فوق طريق سريع خيار مستقل
 - ✓ الجسور الصغيرة والعبّارات ليست كباري ولا سفنًا
 - ✓ conflicts need confirmation; nonsense is empty
 - ✓ external AI output is whitelisted
@@ -154,7 +155,11 @@
 - ✓ forbidden bridges and tunnels: raw OSM tags of every driven way confirm none is a bridge or tunnel
 - ✓ an avoided bridge is still possible, a forbidden one is reported as the reason when nothing else exists
 - ✓ avoiding bridges and tunnels leads through Wadi Hanifa, over small bridges only, and says what they are
-- ✓ goes straight on over the Western Ring Road and down to the wadi, without a detour through Laban
+- ✓ goes straight on over the Western Ring Road, not through Laban: bridges avoid, tunnels avoid, small bridges allow
+- ✓ goes straight on over the Western Ring Road, not through Laban: bridges avoid, tunnels avoid, small bridges avoid
+- ✓ goes straight on over the Western Ring Road, not through Laban: bridges forbid, tunnels forbid, small bridges allow
+- ✓ goes straight on over the Western Ring Road, not through Laban: bridges forbid, tunnels forbid, small bridges forbid
+- ✓ the crossing itself can still be ruled out by the driver
 - ✓ the suggestions are different roads, and all but the time-limited one keep the wishes
 - ✓ a time limit the user chose personally is respected first; without a limit the wishes decide
 - ✓ small bridges can be ruled out too
@@ -198,6 +203,7 @@
 - ✓ mobile: round trip returns to its start
 - ✓ mobile: services along the route
 - ✓ mobile: navigation: instructions advance, voice speaks, rerouting keeps the same preferences
+- ✓ mobile: a route stored by an older version is calculated again on opening
 - ✓ mobile: live navigation: starts from the bar under the route, counts the driven distance down between fixes, and trims the blue line
 - ✓ mobile: simulation runs, is labelled, and is never stored as a trip; landscape stays usable
 - ✓ mobile: privacy: no location request and no history before consent; deleting removes everything
@@ -229,6 +235,7 @@
 - ✓ desktop: round trip returns to its start
 - ✓ desktop: services along the route
 - ✓ desktop: navigation: instructions advance, voice speaks, rerouting keeps the same preferences
+- ✓ desktop: a route stored by an older version is calculated again on opening
 - ✓ desktop: live navigation: starts from the bar under the route, counts the driven distance down between fixes, and trims the blue line
 - ✓ desktop: simulation runs, is labelled, and is never stored as a trip; landscape stays usable
 - ✓ desktop: privacy: no location request and no history before consent; deleting removes everything

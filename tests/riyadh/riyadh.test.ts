@@ -48,11 +48,13 @@ describe('Riyadh: Al Mahdiyah to Diriyah', () => {
     const osm = raw(r.ways); expect(r.ways.filter((w) => isBridge(osm[w]!.tags) || isTunnel(osm[w]!.tags))).toEqual([]);
     for (const f of r.features.filter((x) => x.type === 'smallBridge')) { expect(f.lengthM).toBeLessThanOrEqual(140); expect(f.facts).toMatchObject({ small: '1' }); expect(f.facts!.over).not.toBe('rail'); }
   });
-  it('goes straight on over the Western Ring Road and down to the wadi, without a detour through Laban', async () => {
-    const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), r = mainRoute(p, false)!; expect(r.ways).toContain(157620877); expect(r.ways).toContain(157620853);
-    for (const w of [261538855, 157620871]) expect(r.ways).not.toContain(w); // the ramp south to Laban
-    const f = r.features.find((x) => x.type === 'smallBridge' && x.facts?.over === 'road')!; expect(f.facts!.overName).toBe('الطريق الدائري الغربي'); expect(f.lengthM).toBeLessThan(100);
+  // the overpass of As Sil Al Kabeer road and its way down to the wadi; the ramp south to Laban
+  const straight = (r: Route) => r.ways.includes(157620877) && ![261538855, 157620871].some((w) => r.ways.includes(w));
+  it.each([['avoid', 'avoid', 'allow'], ['avoid', 'avoid', 'avoid'], ['forbid', 'forbid', 'allow'], ['forbid', 'forbid', 'forbid']] as const)('goes straight on over the Western Ring Road, not through Laban: bridges %s, tunnels %s, small bridges %s', async (bridges, tunnels, smallBridges) => {
+    const r = mainRoute(await trip({ bridges, tunnels, smallBridges }), false)!; expect(straight(r)).toBe(true); if (smallBridges === 'allow') expect(r.ways).toContain(157620853); expect(n(r, 'bridges') + n(r, 'tunnels')).toBe(0); if (smallBridges !== 'allow') expect(n(r, 'smallBridges')).toBe(0);
+    const f = r.features.find((x) => x.type === 'crossing')!; expect(f.facts!.overName).toBe('الطريق الدائري الغربي'); expect(f.lengthM).toBeLessThan(100); expect(r.instructions.some((x) => x.street === 'السيل الكبير')).toBe(true);
   });
+  it('the crossing itself can still be ruled out by the driver', async () => { const r = mainRoute(await trip({ bridges: 'avoid', tunnels: 'avoid', crossings: 'forbid' }), false)!; expect(r.ways).not.toContain(157620877); });
   it('the suggestions are different roads, and all but the time-limited one keep the wishes', async () => {
     const p = await trip({ bridges: 'avoid', tunnels: 'avoid' }), keep = p.routes.filter((r) => r.role === 'full' || r.role === 'alternative'); expect(keep.length).toBeGreaterThan(1);
     expect(p.routes.map((r) => r.role).indexOf('preferred')).toBeGreaterThan(p.routes.map((r) => r.role).indexOf('full')); for (const r of keep) expect(r.analysis.match).toBeGreaterThan(p.routes.find((x) => x.role === 'preferred')!.analysis.match + 20);

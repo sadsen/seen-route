@@ -8,7 +8,7 @@ graphhopper:
   custom_models.directory: custom_models
   graph.dataaccess.default_type: RAM_STORE
 
-  graph.encoded_values: car_access|block_private=false, car_average_speed, road_class, road_environment, road_access, roundabout, surface, smoothness, track_type, toll, max_speed, max_height|bits=12, max_width|bits=12, max_length|bits=12, max_weight, max_weight_except, hgv, lanes, orientation, osm_way_id, country, curvature, seen_bump, seen_signal, seen_lit, seen_flood, seen_elevated, seen_small_bridge, seen_works, seen_link, seen_rb, seen_uturn, seen_scenic, seen_lanes, seen_width, seen_service_km, seen_fuel_km
+  graph.encoded_values: car_access|block_private=false, car_average_speed, road_class, road_environment, road_access, roundabout, surface, smoothness, track_type, toll, max_speed, max_height|bits=12, max_width|bits=12, max_length|bits=12, max_weight, max_weight_except, hgv, lanes, orientation, osm_way_id, country, curvature, seen_bump, seen_signal, seen_lit, seen_flood, seen_elevated, seen_small_bridge, seen_crossing, seen_works, seen_link, seen_rb, seen_uturn, seen_scenic, seen_lanes, seen_width, seen_service_km, seen_fuel_km
   import.osm.ignored_highways: footway,construction,cycleway,path,steps,pedestrian,bridleway,corridor,proposed,platform
   prepare.min_network_size: 0
   routing.snap_preventions_default: tunnel, bridge, ferry

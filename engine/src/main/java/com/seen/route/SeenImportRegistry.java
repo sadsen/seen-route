@@ -38,6 +38,8 @@ public class SeenImportRegistry extends DefaultImportRegistry {
                         : w.hasTag("bridge", "viaduct") || layer(w) >= 2 ? Tri.YES : w.hasTag("layer") ? Tri.NO : Tri.MISSING);
             case "seen_small_bridge": // derived in scripts/data/prepare.py: short bridge over no road or railway (wadi crossings)
                 return tri(name, w -> w.hasTag("seen:smallbridge", "yes") ? Tri.YES : Tri.NO);
+            case "seen_crossing": // derived in scripts/data/prepare.py: short bridge that carries a street straight across a highway
+                return tri(name, w -> w.hasTag("seen:crossing", "yes") ? Tri.YES : Tri.NO);
             case "seen_works":
                 return tri(name, w -> w.hasTag("construction") && !w.hasTag("construction", "no") || w.hasTag("hazard", "roadworks") ? Tri.YES : Tri.MISSING);
             case "seen_link":

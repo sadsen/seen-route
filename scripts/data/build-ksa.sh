@@ -16,6 +16,7 @@ fi
 # clip to the national boundary (relation 307584) so the engine only loads what it needs
 osmium getid -r -t "$RAW" r307584 -o data/raw/sa-boundary.osm.pbf --overwrite
 osmium extract -p data/raw/sa-boundary.osm.pbf -s complete_ways "$RAW" -o data/ksa/region.osm.pbf --overwrite
+python3 scripts/data/names.py data/ksa/region.osm.pbf
 python3 scripts/data/prepare.py data/ksa/region.osm.pbf data/ksa
 rm -rf data/ksa/graph-cache
 [ "$1" = "--no-import" ] || engine/run.sh ksa import

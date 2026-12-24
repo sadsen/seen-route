@@ -6,7 +6,7 @@ export type Text = Record<Lang, string>;
 /** allow = no effect, avoid = soft cost, forbid = hard constraint. For "prefer …" items: neutral / preferred / required. */
 export type Level = 'allow' | 'avoid' | 'forbid';
 export type PrefId =
-  | 'bridges' | 'elevatedBridges' | 'smallBridges' | 'tunnels' | 'dirt' | 'sand' | 'gravel' | 'unpaved' | 'rough' | 'narrow' | 'steep' | 'curvy'
+  | 'bridges' | 'elevatedBridges' | 'smallBridges' | 'crossings' | 'tunnels' | 'dirt' | 'sand' | 'gravel' | 'unpaved' | 'rough' | 'narrow' | 'steep' | 'curvy'
   | 'motorways' | 'tolls' | 'ferries' | 'preferMain' | 'preferMultilane' | 'preferPaved'
   | 'bumps' | 'roundabouts' | 'signals' | 'turns' | 'hardLefts' | 'uturns' | 'preferSignalized' | 'merges' | 'residential'
   | 'speedRange' | 'works' | 'stops'
@@ -102,7 +102,7 @@ export interface Hazard {
 }
 
 export type FeatureType =
-  | 'bridge' | 'smallBridge' | 'tunnel' | 'bump' | 'roundabout' | 'signal' | 'left' | 'uturn' | 'turn' | 'unpaved' | 'dirt' | 'narrow' | 'steep'
+  | 'bridge' | 'smallBridge' | 'crossing' | 'tunnel' | 'bump' | 'roundabout' | 'signal' | 'left' | 'uturn' | 'turn' | 'unpaved' | 'dirt' | 'narrow' | 'steep'
   | 'flood' | 'unlit' | 'toll' | 'ferry' | 'motorway' | 'residential' | 'barrier' | 'merge';
 export interface RouteFeature { type: FeatureType; from: number; to: number; at: LngLat; lengthM: number; alongM: number; label?: string; facts?: Record<string, string> }
 
@@ -115,7 +115,7 @@ export interface Metric {
 export interface Violation { pref: PrefId; meters: number; count: number }
 export interface Analysis {
   metrics: Record<
-    'bridges' | 'smallBridges' | 'tunnels' | 'tunnelLengthM' | 'bumps' | 'roundabouts' | 'signals' | 'turns' | 'lefts' | 'uturns' | 'merges'
+    'bridges' | 'smallBridges' | 'crossings' | 'tunnels' | 'tunnelLengthM' | 'bumps' | 'roundabouts' | 'signals' | 'turns' | 'lefts' | 'uturns' | 'merges'
     | 'pavedPct' | 'dirtPct' | 'narrowPct' | 'litPct' | 'ascendM' | 'descendM' | 'maxSlopePct' | 'fuelUse' | 'longestFuelGapKm',
     Metric
   >;

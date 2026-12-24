@@ -28,7 +28,7 @@ const CONCEPTS: [PrefId, RegExp][] = [
   ['roundabouts', /(دوارات|دوار\b|دوارا|ميادين|\broundabouts?\b)/],
   ['signals', /(اشارات|اشاره|\btraffic (lights?|signals?)\b)/],
   ['residential', /(الاحياء|احياء|الحارات|حارات|سكنيه|\bneighbou?rhoods?\b|\bresidential\b)/],
-  ['motorways', /(طرق سريعه|الطرق السريعه|طريق سريع|الهاي ?واي|\bhighways?\b|\bmotorways?\b|\bfreeways?\b)/],
+  ['motorways', /(طرق سريعه|الطرق السريعه|(?<!فوق )طريق سريع|الهاي ?واي|(?<!over (a |the )?)\bhighways?\b|\bmotorways?\b|\bfreeways?\b)/],
   ['tolls', /(رسوم|\btolls?\b)/],
   ['dirt', /(ترابي|ترابيه|تراب|\bdirt\b)/],
   ['sand', /(رمليه|رملي|رمل|\bsand(y)?\b)/],
@@ -44,6 +44,7 @@ const CONCEPTS: [PrefId, RegExp][] = [
   ['flood', /(تجمع مياه|تجمعات مياه|تجمعات المياه|سيول|\bflood(ing|ed)?\b)/],
   ['remote', /(نائيه|مقطوعه|\bremote\b)/],
   ['traffic', /(زحمه|زحام|ازدحام|\btraffic jams?\b|\bcongestion\b)/],
+  ['crossings', /(عبور الشارع فوق|العبور فوق طريق سريع|\bcross(ing)? over (a |the )?highways?\b)/],
   ['smallBridges', /(جسور صغيره|جسر صغير|الجسور الصغيره|(?<!سفن ال)عباره|عبارات|\bsmall bridges?\b|\bculverts?\b)/],
   ['ferries', /(سفن|سفينه|\bferr(y|ies)\b)/],
 ];

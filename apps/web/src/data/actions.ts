@@ -30,6 +30,7 @@ export const ownBudget = (p: DrivingProfile) => { const d = profiles(get()).find
 let ctl: AbortController | null = null;
 /** Recomputes with the current preferences. A locked route is never replaced without an explicit request. */
 export async function replan(force = false): Promise<void> {
+  clearTimeout(t); // a calculation that was still waiting is covered by this one
   const s = get();
   if (s.locked && s.plan && !force) return set({ stale: true });
   if (s.needStart) return;

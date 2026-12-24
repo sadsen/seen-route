@@ -26,10 +26,10 @@ async function start() {
   startAutoSync(); addEventListener('online', () => { if (!get().config) void config(); });
   const q = new URLSearchParams(location.search), shared = [q.get('share_url'), q.get('share_text'), q.get('share_title')].filter(Boolean).join(' '), open = q.get('open');
   const link = shared.match(/(https?:|geo:)\S+/)?.[0] ?? shared;
-  if (TRIAL) { if (get().stops.length > 1) { set({ panel: 'route' }); if (!get().plan) void replan(); } }
+  if (TRIAL) { if (get().stops.length > 1) { set({ panel: 'route' }); if (!get().plan || get().stale) void replan(); } }
   else if (location.hash.length > 2) await openLink(location.href); else if (link) await openLink(link);
   else if (open === 'assistant' || open === 'saved') set({ panel: open as Panel, sheet: 'full' });
-  else if (get().stops.length > 1) { set({ panel: 'route' }); if (!get().plan) void replan(); }
+  else if (get().stops.length > 1) { set({ panel: 'route' }); if (!get().plan || get().stale) void replan(); }
   if (!TRIAL && (location.search || location.hash)) history.replaceState(null, '', '/');
   if (!TRIAL) platform.onLink((u) => { void openLink(u); if (platform.kind === 'web') history.replaceState(null, '', '/'); });
   if (platform.kind === 'web') history.pushState(null, '');

@@ -6,7 +6,7 @@
 Writes  roads.osm.pbf  highways/ferries + their nodes + turn restrictions, with one derived tag
                        (seen:uturn=yes on short one-way connectors that reverse the direction of travel,
                        seen:smallbridge=yes on short bridges over no road or railway, e.g. wadi crossings, and on short
-                       bridges that carry an ordinary street straight across a highway below it)
+                       bridges that carry an ordinary street straight across a highway below it; the latter also get seen:crossing=yes)
         places.tsv     id kind lat lon weight name name_ar name_en detail   (search + POIs)
         nodes.tsv      type subtype lat lon way_ids                         (signals, bumps, barriers ...; bridge/tunnel rows carry recorded facts)
 Everything is ODbL (c) OpenStreetMap contributors.
@@ -105,9 +105,10 @@ for w in osmium.FileProcessor(tmp_under).with_locations():
                     if hw in ("motorway", "trunk"): built[wid]["across"] = built[wid]["over"]["road"] = t.get("name", "") or "-"
 small = {i for i, b in built.items() if on(b["t"], "bridge") and "rail" not in b["over"] and ("road" not in b["over"] or b["across"] and b["t"]["highway"] in STREETS) and b["len"] <= SMALL_M and layer(b["t"]) <= 1 and b["t"]["bridge"] != "viaduct"
          and b["t"]["highway"] not in BIG_ROADS}
+crossing = {i for i in small if built[i]["across"]}   # a street that goes straight on over a highway: told apart from wadi bridges
 def facts(i, b):
     t, over = b["t"], next((k for k in ("road", "rail", "water") if k in b["over"]), "")
-    d = {"len": round(b["len"]), "small": "1" if i in small else "", "over": over, "overName": b["over"].get(over, "").strip("-"), "layer": t.get("layer", ""), "height": t.get("height", ""), "width": t.get("width", ""), "lanes": t.get("lanes", ""),
+    d = {"len": round(b["len"]), "small": "1" if i in small else "", "cross": "1" if i in crossing else "", "over": over, "overName": b["over"].get(over, "").strip("-"), "layer": t.get("layer", ""), "height": t.get("height", ""), "width": t.get("width", ""), "lanes": t.get("lanes", ""),
          "maxheight": t.get("maxheight", ""), "maxweight": t.get("maxweight", ""), "maxspeed": t.get("maxspeed", ""), "name": t.get("bridge:name") or t.get("tunnel:name") or t.get("name", ""), "surface": t.get("surface", "")}
     return ";".join(f"{k}={str(v).replace(';', ',').replace(chr(9), ' ')}" for k, v in d.items() if v not in ("", None))
 print("bridges", sum(on(b["t"], "bridge") for b in built.values()), "small", len(small), flush=True)
@@ -131,6 +132,7 @@ with osmium.SimpleWriter(P("roads.osm.pbf"), header=header) as wr:
             t = dict(o.tags)
             if o.id in uturn: t["seen:uturn"] = "yes"
             if o.id in small: t["seen:smallbridge"] = "yes"
+            if o.id in crossing: t["seen:crossing"] = "yes"
             wr.add(o.replace(tags=t))
         else:
             wr.add(o)

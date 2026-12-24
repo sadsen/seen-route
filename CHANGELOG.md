@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 — 2026-12-24
+
+- A street that goes straight on over a highway is now its own kind of bridge with its own preference. Avoiding small bridges and wadi crossings, or forbidding bridges, no longer blocks As Sil Al Kabeer road and no longer sends drivers down to Laban.
+- Forbidden items weigh distance the same way as avoided ones.
+- Routes stored by an older version are calculated again on opening.
+- Creating a round trip calculated it twice.
+- Arabic road names missing from the map can be added in scripts/data/names.tsv; first entry: السيل الكبير.
+
 ## 1.3.0 — 2026-12-23
 
 - A short bridge that carries an ordinary street straight across a highway counts as a small bridge, not a flyover. Before, avoiding bridges sent drivers from Al Mahdiyah south through Laban instead of straight on over the Western Ring Road to Wadi Hanifa.
