@@ -4,9 +4,9 @@ import { TRIAL } from '../trial/flag.ts';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { bboxOf, circle, cumulative, meters, pointAt, project, type LngLat, type Route } from '@seen/core';
-import { reportsIn } from '../data/api.ts';
+import { reportsIn, serviceRoadLines } from '../data/api.ts';
 import { dragRoute, fillSlot, pickRoute, setStops } from '../data/actions.ts';
-import { activeRoute, get, persistSession, set, tx, useStore } from '../data/store.ts';
+import { activeRoute, get, persistSession, set, setSettings, toast, tx, useStore } from '../data/store.ts';
 import { dist, dur } from '../ui/kit.tsx';
 import { buildStyle } from './style.ts';
 import { registerTiles, setArchive } from './tiles.ts';
@@ -22,13 +22,21 @@ const fc = (features: GeoJSON.Feature[]): FC => ({ type: 'FeatureCollection', fe
 const EMPTY = fc([]);
 export const COLORS = { brand: '#0c7c78', route: '#1a73e8', routeCase: '#0b3d91', alt: '#6d7f96', altCase: '#3d4b5f', done: '#9aa5b1', hot: '#d9482b', like: '#2f8f4e' };
 
+export const SERVICE = { open: '#1f9d55', closed: '#d9482b' };
+let service: FC = EMPTY;
+/** The service roads of the whole data area, fetched the first time the layer is shown. */
+async function showService(on: boolean) {
+  if (on && !service.features.length) try { service = fc((await serviceRoadLines()).map(([state, c]) => line(Array.from({ length: c.length / 2 }, (_, i) => [c[2 * i]!, c[2 * i + 1]!] as LngLat), { color: SERVICE[state] }))); } catch { setSettings({ showService: false }); toast(tx('تعذر تحميل طبقة طرق الخدمة.', 'The service road layer could not be loaded.'), 'bad'); return; }
+  if (get().settings.showService === on) data('service', on ? service : EMPTY);
+}
 function overlays(m: GLMap) {
   const src = (id: string) => { if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: EMPTY }); };
-  ['areas', 'explored', 'alts', 'done', 'route', 'feat', 'pts', 'draw', 'me', 'drag'].forEach(src);
+  ['areas', 'service', 'explored', 'alts', 'done', 'route', 'feat', 'pts', 'draw', 'me', 'drag'].forEach(src);
   const add = (l: Parameters<GLMap['addLayer']>[0]) => { if (!m.getLayer(l.id)) m.addLayer(l, m.getLayer('t-road') && l.type !== 'symbol' ? 't-road' : undefined); };
   const round = { 'line-cap': 'round', 'line-join': 'round' } as const, w = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 9, a, 17, b] as never;
   add({ id: 'areas', type: 'fill', source: 'areas', paint: { 'fill-color': COLORS.hot, 'fill-opacity': 0.16 } });
   add({ id: 'areas-l', type: 'line', source: 'areas', paint: { 'line-color': COLORS.hot, 'line-width': 1.6, 'line-dasharray': [3, 2] } });
+  add({ id: 'service', type: 'line', source: 'service', minzoom: 9, layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(1.6, 11), 'line-opacity': 0.85 } });
   add({ id: 'explored', type: 'line', source: 'explored', layout: round, paint: { 'line-color': '#7a5cc0', 'line-width': w(2, 8), 'line-opacity': 0.45 } });
   add({ id: 'alts-case', type: 'line', source: 'alts', layout: round, paint: { 'line-color': COLORS.altCase, 'line-width': w(5, 14), 'line-opacity': 0.7 } });
   add({ id: 'alts', type: 'line', source: 'alts', layout: round, paint: { 'line-color': COLORS.alt, 'line-width': w(3.5, 10) } });
@@ -37,7 +45,7 @@ function overlays(m: GLMap) {
   add({ id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': COLORS.routeCase, 'line-width': w(6, 17) } });
   add({ id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': w(4, 12) } });
   add({ id: 'route-hit', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 34 } });
-  add({ id: 'feat-l', type: 'line', source: 'feat', filter: ['==', ['geometry-type'], 'LineString'], layout: round, paint: { 'line-color': '#f2b632', 'line-width': w(5, 14) } });
+  add({ id: 'feat-l', type: 'line', source: 'feat', filter: ['==', ['geometry-type'], 'LineString'], layout: round, paint: { 'line-color': ['coalesce', ['get', 'color'], '#f2b632'], 'line-width': w(5, 14) } });
   add({ id: 'feat', type: 'circle', source: 'feat', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': '#f2b632', 'circle-radius': 7, 'circle-stroke-color': '#3a2a00', 'circle-stroke-width': 2 } });
   add({ id: 'pts', type: 'circle', source: 'pts', paint: { 'circle-color': ['get', 'color'], 'circle-radius': ['get', 'r'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
   add({ id: 'draw', type: 'fill', source: 'draw', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': COLORS.hot, 'fill-opacity': 0.25 } });
@@ -67,8 +75,9 @@ export function paint() {
   const s = get(), r = activeRoute(s);
   data('alts', fc((s.nav ? [] : (s.plan?.routes ?? [])).filter((x) => x.id !== s.routeId).map((x) => line(x.points, { id: x.id }))));
   drawRoute(r?.points);
-  data('feat', r && s.highlight ? fc(r.features.filter((f) => f.type === s.highlight).flatMap((f) => [...(f.to > f.from ? [line(r.points.slice(f.from, f.to + 1))] : []), pt(f.at)])) : EMPTY);
+  data('feat', r && s.highlight ? fc(r.features.filter((f) => f.type === s.highlight && f.facts?.state !== 'none').flatMap((f) => (f.type === 'serviceRoad' ? [line(r.points.slice(f.from, f.to + 1), { color: SERVICE[f.facts!.state as 'open'] })] : [...(f.to > f.from ? [line(r.points.slice(f.from, f.to + 1))] : []), pt(f.at)]))) : EMPTY);
   data('areas', fc(s.items.exclusion.filter((x) => x.enabled && x.polygon).map((x) => poly(x.polygon!, { id: x.id }))));
+  data('service', s.settings.showService ? service : EMPTY);
   data('explored', s.settings.showExplored && !s.nav ? fc(s.items.trip.filter((t) => t.line && t.line.length > 1).map((t) => line(t.line!))) : EMPTY);
   data('draw', s.draw ? fc([...(s.draw.mode === 'circle' && s.draw.points[0] ? [poly(circle(s.draw.points[0], s.draw.radius))] : s.draw.points.length > 2 ? [poly(s.draw.points)] : s.draw.points.length > 1 ? [line(s.draw.points)] : []), ...s.draw.points.map((p) => pt(p))]) : EMPTY);
   paintPoints();
@@ -106,7 +115,7 @@ function labelSpots(lines: LngLat[][]): LngLat[] {
 export default function MapView() {
   const el = useRef<HTMLDivElement>(null), markers = useRef<Marker[]>([]);
   const basemap = useStore((s) => s.settings.basemap), theme = useStore((s) => s.settings.theme), threeD = useStore((s) => s.settings.threeD), lang = useStore((s) => s.settings.lang), config = useStore((s) => s.config);
-  const plan = useStore((s) => s.plan), routeId = useStore((s) => s.routeId), stops = useStore((s) => s.stops), picked = useStore((s) => s.picked), items = useStore((s) => s.items), draw = useStore((s) => s.draw), highlight = useStore((s) => s.highlight), along = useStore((s) => s.along), nav = useStore((s) => s.nav), needStart = useStore((s) => s.needStart), me = useStore((s) => s.me), showReports = useStore((s) => s.settings.showReports), showExplored = useStore((s) => s.settings.showExplored);
+  const plan = useStore((s) => s.plan), routeId = useStore((s) => s.routeId), stops = useStore((s) => s.stops), picked = useStore((s) => s.picked), items = useStore((s) => s.items), draw = useStore((s) => s.draw), highlight = useStore((s) => s.highlight), along = useStore((s) => s.along), nav = useStore((s) => s.nav), needStart = useStore((s) => s.needStart), me = useStore((s) => s.me), serviceOn = useStore((s) => s.settings.showService), showReports = useStore((s) => s.settings.showReports), showExplored = useStore((s) => s.settings.showExplored);
 
   useEffect(() => {
     const s0 = get();
@@ -167,6 +176,7 @@ export default function MapView() {
 
   useEffect(paint, [plan, routeId, items, draw, highlight, along, nav, showReports, showExplored]);
   useEffect(() => { void loadReports(); }, [showReports, config]);
+  useEffect(() => { void showService(serviceOn); }, [serviceOn]);
   useEffect(() => { const s = get(); if (s.plan?.routes.length && !s.nav) fit(s.plan.routes.flatMap((r) => r.points)); }, [plan]);
   // every suggested route carries its time; pressing the label, like pressing the line, selects that route
   useEffect(() => {

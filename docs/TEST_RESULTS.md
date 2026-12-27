@@ -4,15 +4,15 @@
 
 ## الملخص التنفيذي
 
-آخر تشغيل كامل في 2026-12-24: نجح 203، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
+آخر تشغيل كامل في 2026-12-27: نجح 214، وفشل 0، وتُجووز 3. هذا الملف مولّد من مخرجات أدوات الاختبار بالأمر `node scripts/test-report.mjs`.
 
 | المجموعة | نجح | فشل | متجاوز |
 |---|---|---|---|
-| المنطق المشترك | 48 | 0 | 0 |
+| المنطق المشترك | 51 | 0 | 0 |
 | المحرك على شبكة اصطناعية | 27 | 0 | 0 |
 | الواجهة البرمجية | 16 | 0 | 0 |
-| الرياض ببيانات حقيقية | 33 | 0 | 0 |
-| المتصفح (جوال وسطح مكتب) | 79 | 0 | 3 |
+| الرياض ببيانات حقيقية | 35 | 0 | 0 |
+| المتصفح (جوال وسطح مكتب) | 85 | 0 | 3 |
 
 المتجاوز مقصود: اختبارا الحساب والإدارة يكفيهما سطح المكتب، ولسحب المسار اختبار بالفأرة على سطح المكتب وآخر باللمس على الجوال.
 
@@ -20,8 +20,8 @@
 
 | الواجهة | ظهور التطبيق | اكتمال الخريطة | فتح رابط حتى ظهور المسار |
 |---|---|---|---|
-| جوال | 509 مللي ثانية | 1591 مللي ثانية | 630 مللي ثانية |
-| سطح مكتب | 408 مللي ثانية | 1669 مللي ثانية | 777 مللي ثانية |
+| جوال | 460 مللي ثانية | 1693 مللي ثانية | 860 مللي ثانية |
+| سطح مكتب | 464 مللي ثانية | 1917 مللي ثانية | 805 مللي ثانية |
 
 ## فحوص أُجريت يدويًا
 
@@ -84,6 +84,9 @@
 - ✓ polygon crossing without a vertex inside
 - ✓ reads the place name directly after the verb
 - ✓ never calls left "الشمال" and names the roundabout exit
+- ✓ gives each stretch its state, also when the route joins between two rows
+- ✓ ignores a break shorter than 200 m between equal stretches
+- ✓ says nothing on ramps, on ordinary roads and where the data has no rows
 - ✓ geojson feed: maps kinds, drops expired and unknown
 - ✓ open-meteo: picks the right hour and rounds coordinates
 - ✓ feeds must be public https
@@ -172,6 +175,8 @@
 - ✓ missing data is null, never zero
 - ✓ return trip follows the outbound road where legal
 - ✓ long trip Riyadh to Abha: answers quickly and reports the longest gap without fuel
+- ✓ Diriyah to the airport: every stretch called open has a drivable one-way road 6 to 60 m to the right in the raw map, and none where it says so
+- ✓ a trip without highways lists none
 
 ## المتصفح
 
@@ -214,6 +219,9 @@
 - ✓ mobile: vehicle limits, entrances with a photo, ratings and custom profiles are stored
 - ✓ mobile: accessibility: no serious axe findings on the main screens, in both themes
 - ✓ mobile: performance: shell, map and routing stay within limits
+- ✓ mobile: service roads: listed on the route, shown on the map and told while driving the highway
+- ✓ mobile: map layers: satellite, hybrid, terrain and service roads
+- ✓ mobile: my choices are the defaults on every visit, also after a round trip that used other ones
 - ✓ desktop: opens in Arabic, right to left, without layout overflow; map shows Arabic street names
 - ✓ desktop: switches to English and left to right, and keeps it after a reload
 - ✓ desktop: searches a real place, routes to it from the current location
@@ -246,6 +254,9 @@
 - ✓ desktop: vehicle limits, entrances with a photo, ratings and custom profiles are stored
 - ✓ desktop: accessibility: no serious axe findings on the main screens, in both themes
 - ✓ desktop: performance: shell, map and routing stay within limits
+- ✓ desktop: service roads: listed on the route, shown on the map and told while driving the highway
+- ✓ desktop: map layers: satellite, hybrid, terrain and service roads
+- ✓ desktop: my choices are the defaults on every visit, also after a round trip that used other ones
 - ✓ mobile: dragging the line with a finger adds a shaping point @mobile
 - ✓ mobile: repeated changes become a suggestion only after consent
 - ✓ mobile: with consent a finished drive is recorded with statistics and explored roads

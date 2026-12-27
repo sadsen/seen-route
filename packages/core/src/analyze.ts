@@ -37,6 +37,33 @@ const isLeft = (sign: number) => sign === -2 || sign === -3;
 const isRight = (sign: number) => sign === 2 || sign === 3;
 const isU = (sign: number) => sign === -98 || sign === -8 || sign === 8;
 
+export type ServiceState = 'open' | 'closed' | 'none';
+/** Where the highway parts of a route have a service road beside them (facts.state: open, closed or none). Parts the data says nothing about are left out. */
+export function serviceRoads(points: LngLat[], segs: Segment[], nodes: RoadNode[] | null, cum: number[]): RouteFeature[] {
+  const rows = (nodes ?? []).filter((n) => n.type === 'frontage'); if (!rows.length) return [];
+  const big: [number, number][] = [];
+  for (const s of segs) {
+    if (!['MOTORWAY', 'TRUNK'].includes(val(s.attrs, 'road_class')) || val(s.attrs, 'seen_link') === 'YES') continue;
+    const last = big.at(-1); if (last && cum[s.from]! - last[1] < 30) last[1] = cum[s.to]!; else big.push([cum[s.from]!, cum[s.to]!]);
+  }
+  const out: RouteFeature[] = [];
+  for (const [a, b] of big) {
+    const on = rows.filter((n) => n.alongM >= a - 5 && n.alongM < b); if (!on.length) continue;
+    let runs: { state: string; a: number; b: number }[] = [];
+    const put = (state: string, x: number, y: number) => { const l = runs.at(-1); if (l?.state === state) l.b = y; else if (y > x) runs.push({ state, a: x, b: y }); };
+    put(/was=(\w+)/.exec(on[0]!.subtype)?.[1] ?? 'none', a, Math.max(a, on[0]!.alongM)); // the route may join between two rows
+    on.forEach((n, i) => put(n.subtype.split(';')[0]!, Math.max(a, n.alongM), on[i + 1]?.alongM ?? b));
+    const all = runs; runs = [];
+    all.forEach((r, i) => put(r.b - r.a < 200 && i > 0 && i < all.length - 1 && all[i - 1]!.state === all[i + 1]!.state ? all[i - 1]!.state : r.state, r.a, r.b));
+    for (const r of runs) {
+      if (r.b - r.a < 50) continue;
+      const at = (m: number) => { const i = cum.findIndex((c) => c >= m); return i < 0 ? cum.length - 1 : i; }, from = at(r.a), to = Math.max(from, at(r.b));
+      out.push({ type: 'serviceRoad', from, to, at: points[Math.floor((from + to) / 2)]!, lengthM: Math.round(r.b - r.a), alongM: Math.round(r.a), facts: { state: r.state } });
+    }
+  }
+  return out;
+}
+
 export function findFeatures(path: EnginePath, segs: Segment[], nodes: RoadNode[] | null, params: DrivingProfile['params'], cum: number[]): RouteFeature[] {
   const out: RouteFeature[] = [];
   const at = (i: number): LngLat => path.points[Math.min(i, path.points.length - 1)]!;
@@ -98,6 +125,7 @@ export function findFeatures(path: EnginePath, segs: Segment[], nodes: RoadNode[
     const facts = Object.fromEntries(n.subtype.split(';').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]).filter(([k]) => k));
     if (!f.facts || Number(facts.len) > Number(f.facts.len)) { f.facts = facts; f.label = facts.name || undefined; }
   }
+  out.push(...serviceRoads(path.points, segs, nodes, cum));
   return out.sort((a, b) => a.alongM - b.alongM);
 }
 

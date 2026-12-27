@@ -7,7 +7,7 @@ server {
   listen 8080;
   client_max_body_size 2m;
   location = /healthz { return 200 "ok"; }
-  location /tiles/ { alias /data/tiles/; types { application/octet-stream pmtiles; } add_header Cache-Control "public, max-age=86400"; }
+  location /tiles/ { alias /data/tiles/; types { application/octet-stream pmtiles; application/json json; } add_header Cache-Control "public, max-age=86400"; }
   location / {
     if ($seen_ok = 0) { return 401; }
     proxy_pass http://engine:8989;

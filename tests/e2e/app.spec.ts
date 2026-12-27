@@ -219,3 +219,25 @@ test('performance: shell, map and routing stay within limits', async ({ page }) 
   const t0 = Date.now(); await start(page); const shell = Date.now() - t0; await page.waitForFunction(() => (window as any).__map.loaded(), null, { timeout: 20000 }); const mapMs = Date.now() - t0; const t1 = Date.now(); await page.goto('about:blank'); await routed(page); const route = Date.now() - t1;
   test.info().annotations.push({ type: 'perf', description: JSON.stringify({ shell, mapMs, openLinkToRoute: route }) }); expect(shell).toBeLessThan(5000); expect(route).toBeLessThan(10000);
 });
+
+test('service roads: listed on the route, shown on the map and told while driving the highway', async ({ page, context }) => {
+  await start(page, link([A, AIR])); await expect(page.getByTestId('service-sum')).toContainText('متاح للقيادة بجانب', { timeout: 25000 }); await expect(page.getByTestId('service-roads').locator('.row').first()).toBeVisible();
+  const at = await page.evaluate(() => new Promise<{ p: [number, number]; heading: number }>((ok) => { const r = indexedDB.open('seen-route'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { const s = (q.result as any[]).find((i) => i.kind === 'session').data, x = s.plan.routes.find((y: any) => y.id === s.routeId), f = x.features.filter((y: any) => y.type === 'serviceRoad' && y.facts.state === 'open').sort((a: any, b: any) => b.lengthM - a.lengthM)[0], i = Math.floor((f.from + f.to) / 2), [a, b] = [x.points[i], x.points[i + 1]]; ok({ p: a, heading: (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI }); }; }; }));
+  await context.grantPermissions(['geolocation']); await context.setGeolocation({ latitude: at.p[1], longitude: at.p[0], accuracy: 5 }); await page.getByRole('button', { name: 'ابدأ الملاحة' }).click();
+  for (let i = 0; i < 6; i++) { await page.waitForTimeout(600); await context.setGeolocation({ latitude: at.p[1] + (i % 2) * 1e-6, longitude: at.p[0], accuracy: 5 }); }
+  await expect(page.getByTestId('nav-service')).toContainText('طريق الخدمة متاح على يمينك', { timeout: 15000 });
+});
+test('map layers: satellite, hybrid, terrain and service roads', async ({ page }) => {
+  await start(page); await page.getByRole('button', { name: 'الطبقات' }).click(); const ids = () => page.evaluate(() => (window as any).__map.getStyle().layers.map((l: any) => l.id) as string[]);
+  await page.getByRole('switch', { name: /طرق الخدمة بجانب السريع/ }).click(); await expect.poll(() => page.evaluate(() => (window as any).__map.querySourceFeatures('service').length), { timeout: 15000 }).toBeGreaterThan(5);
+  for (const n of ['قمر صناعي', 'قمر وطرق', 'تضاريس', 'شوارع']) await expect(page.getByRole('radio', { name: n, exact: true })).toBeVisible();
+  expect(await ids()).not.toContain('sat');
+});
+
+test('my choices are the defaults on every visit, also after a round trip that used other ones', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']); await start(page); await tab(page, 'التفضيلات').click(); await level(page, 'bridges', 'ممنوع').click(); await level(page, 'signals', 'يفضل تجنبه').click();
+  await tab(page, 'الخريطة').click(); await page.getByRole('button', { name: 'الطبقات' }).click(); await page.getByRole('radio', { name: 'ليلي', exact: true }).click(); await page.getByRole('switch', { name: /طرق الخدمة بجانب السريع/ }).click();
+  await tab(page, 'الخريطة').click(); await page.getByRole('button', { name: 'جولة ترفيهية' }).click(); await page.getByRole('button', { name: 'أنشئ الجولة' }).click(); await expect(page.locator('.alt').first()).toBeVisible({ timeout: 20000 }); await page.waitForTimeout(500);
+  await page.goto('about:blank'); await start(page); await tab(page, 'التفضيلات').click(); await expect(level(page, 'bridges', 'ممنوع')).toBeChecked(); await expect(level(page, 'signals', 'يفضل تجنبه')).toBeChecked();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark'); await tab(page, 'الخريطة').click(); await page.getByRole('button', { name: 'الطبقات' }).click(); await expect(page.getByRole('switch', { name: /طرق الخدمة بجانب السريع/ })).toBeChecked();
+});

@@ -43,3 +43,14 @@ test('a stop outside Riyadh is explained, and a loop works', async ({ page }) =>
   await tab(f, 'المساعد').click(); await f.getByRole('textbox').first().fill('أبي جولة 40 دقيقة'); await f.getByRole('button', { name: 'نفّذ' }).click(); await page.waitForTimeout(2500); await page.screenshot({ path: 'test-report/trial-loop.png' });
   expect(bad).toEqual([]);
 });
+
+test('at its own address: layers can be picked, and choices and layer are kept for the next visit', async ({ page }) => {
+  const ready = async () => { await page.goto('/index.html'); await page.waitForFunction(() => (window as any).__map?.getStyle()?.layers.length > 20, null, { timeout: 40000 }); }, ids = () => page.evaluate(() => (window as any).__map.getStyle().layers.map((l: any) => l.id) as string[]);
+  const pick = (n: string) => page.getByRole('radio', { name: n, exact: true }).click(), tabs = (n: string) => page.locator('.tabs').getByRole('button', { name: n, exact: true });
+  await ready(); await tabs('التفضيلات').click(); for (const id of ['bridges', 'tunnels']) await page.locator(`[data-pref=${id}]`).getByRole('radio', { name: 'يفضل تجنبه', exact: true }).click();
+  await tabs('الخريطة').click(); await page.getByRole('button', { name: 'الطبقات' }).click(); await pick('تضاريس'); await expect.poll(ids).toContain('hills'); await pick('قمر صناعي'); await expect.poll(ids).toContain('sat'); expect(await ids()).not.toContain('main-sur'); await pick('قمر وطرق'); await expect.poll(ids).toContain('main-sur'); expect(await ids()).toContain('sat');
+  await page.goto('about:blank'); await ready(); await expect.poll(ids).toContain('sat'); await tabs('التفضيلات').click(); for (const id of ['bridges', 'tunnels']) await expect(page.locator(`[data-pref=${id}]`).getByRole('radio', { name: 'يفضل تجنبه', exact: true })).toBeChecked();
+});
+test('framed: imagery that cannot load is not offered, service roads are', async ({ page }) => {
+  const bad = watch(page), f = await open(page, '/opaque'); await f.getByRole('button', { name: 'الطبقات' }).click(); await expect(f.getByText('لا تعملان داخل صفحات')).toBeVisible(); await expect(f.getByRole('radio', { name: 'قمر صناعي' })).toHaveCount(0); await f.getByRole('switch', { name: /طرق الخدمة/ }).click(); await page.waitForTimeout(1500); expect(bad).toEqual([]);
+});

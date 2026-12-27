@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 — 2026-12-27
+
+- Service roads beside highways: a strip while driving says whether one is open on the right and for how far, the route lists every stretch, and a map layer shows them all (green open, red closed, under construction or private). Derived from the map by scripts/data/frontage.py; temporary closures are not known.
+- Map layers: satellite, satellite with roads, and terrain now also in the server-free site; imagery is Sentinel-2 (10 m) by EOX.
+- Preferences and layers chosen by the person stay the defaults on every visit; a round trip or a saved route no longer replaces them.
+
 ## 1.4.0 — 2026-12-24
 
 - A street that goes straight on over a highway is now its own kind of bridge with its own preference. Avoiding small bridges and wadi crossings, or forbidding bridges, no longer blocks As Sil Al Kabeer road and no longer sends drivers down to Laban.

@@ -18,5 +18,6 @@ osmium getid -r -t "$RAW" r307584 -o data/raw/sa-boundary.osm.pbf --overwrite
 osmium extract -p data/raw/sa-boundary.osm.pbf -s complete_ways "$RAW" -o data/ksa/region.osm.pbf --overwrite
 python3 scripts/data/names.py data/ksa/region.osm.pbf
 python3 scripts/data/prepare.py data/ksa/region.osm.pbf data/ksa
+python3 scripts/data/frontage.py data/ksa/roads.osm.pbf data/ksa data/tiles/service-roads.json
 rm -rf data/ksa/graph-cache
 [ "$1" = "--no-import" ] || engine/run.sh ksa import

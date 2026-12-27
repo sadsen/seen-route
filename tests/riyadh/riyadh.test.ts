@@ -121,3 +121,16 @@ describe('Riyadh: budget, one-way, vehicle, unknowns', () => {
     expect(r!.distance).toBeGreaterThan(800000); expect(r!.analysis.metrics.longestFuelGapKm.value).toBeGreaterThan(0); expect(r!.analysis.metrics.ascendM.value).toBeGreaterThan(500); console.log('riyadh-abha', Math.round(r!.distance / 1000), 'km', Math.round(r!.timeMs / 60000), 'min', Date.now() - t, 'ms');
   });
 });
+
+describe('service roads beside highways', () => {
+  it('Diriyah to the airport: every stretch called open has a drivable one-way road 6 to 60 m to the right in the raw map, and none where it says so', async () => {
+    const r = (await go(P.diriyah!, P.airport!)).r!, list = r.features.filter((f) => f.type === 'serviceRoad'), open = list.filter((f) => f.facts!.state === 'open'); expect(open.length).toBeGreaterThan(0);
+    expect(list.reduce((s, f) => s + f.lengthM, 0)).toBeLessThanOrEqual(r.distance + 50);
+    const cum = [0]; r.points.forEach((p, i) => { if (i) cum.push(cum[i - 1]! + meters(r.points[i - 1]!, p)); });
+    const probe = list.flatMap((f) => [0.25, 0.5, 0.75].map((q) => { const m = f.alongM + f.lengthM * q, i = Math.max(1, cum.findIndex((c) => c >= m)), a = r.points[i - 1]!, b = r.points[i]!, t = (m - cum[i - 1]!) / Math.max(1, cum[i]! - cum[i - 1]!); return { state: f.facts!.state, at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], to: b }; }));
+    const x = spawnSync('python3', ['tests/riyadh/beside.py', 'data/ksa/roads.osm.pbf'], { input: JSON.stringify(probe.map((p) => [p.at, p.to])), encoding: 'utf8' }); if (x.status) throw new Error(x.stderr);
+    const found = JSON.parse(x.stdout) as string[][], share = (s: string, ok: (f: string[]) => boolean) => { const l = probe.map((p, i) => [p.state, found[i]!] as const).filter(([st]) => st === s); return l.length ? l.filter(([, f]) => ok(f)).length / l.length : 1; };
+    expect(share('open', (f) => f.includes('open'))).toBeGreaterThanOrEqual(0.9); expect(share('none', (f) => !f.includes('open'))).toBeGreaterThanOrEqual(0.75);
+  }, 90000);
+  it('a trip without highways lists none', async () => { const r = (await go([46.6753, 24.7136], [46.6790, 24.7100])).r!; expect(r.features.filter((f) => f.type === 'serviceRoad')).toEqual([]); });
+});

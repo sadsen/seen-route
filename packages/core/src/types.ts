@@ -103,7 +103,7 @@ export interface Hazard {
 
 export type FeatureType =
   | 'bridge' | 'smallBridge' | 'crossing' | 'tunnel' | 'bump' | 'roundabout' | 'signal' | 'left' | 'uturn' | 'turn' | 'unpaved' | 'dirt' | 'narrow' | 'steep'
-  | 'flood' | 'unlit' | 'toll' | 'ferry' | 'motorway' | 'residential' | 'barrier' | 'merge';
+  | 'flood' | 'unlit' | 'toll' | 'ferry' | 'motorway' | 'residential' | 'barrier' | 'merge' | 'serviceRoad';
 export interface RouteFeature { type: FeatureType; from: number; to: number; at: LngLat; lengthM: number; alongM: number; label?: string; facts?: Record<string, string> }
 
 /** value===null means unknown. Never replace it with 0. */

@@ -12,12 +12,12 @@ const cls = (...c: string[]): Exp => ['in', ['get', 'class'], ['literal', c]];
 const width = (a: number, b: number, c: number): Exp => ['interpolate', ['exponential', 1.5], ['zoom'], 8, a, 13, b, 18, c];
 export const FONT = ['Cairo'];
 
-export interface StyleOptions { basemap: 'vector' | 'satellite' | 'terrain'; night: boolean; threeD: boolean; lang: Lang; maps: MapSource[] }
+export interface StyleOptions { basemap: 'vector' | 'satellite' | 'hybrid' | 'terrain'; night: boolean; threeD: boolean; lang: Lang; maps: MapSource[] }
 
 export function buildStyle(o: StyleOptions): StyleSpecification {
   const c = o.night ? dark : light;
   const vec = o.maps.find((m) => m.kind === 'vector'), sat = o.maps.find((m) => m.kind === 'satellite'), dem = o.maps.find((m) => m.kind === 'terrain');
-  const useSat = o.basemap === 'satellite' && !!sat, useDem = !!dem && (o.basemap === 'terrain' || o.threeD);
+  const useSat = (o.basemap === 'satellite' || o.basemap === 'hybrid') && !!sat, roads = !useSat || o.basemap === 'hybrid', useDem = !!dem && (o.basemap === 'terrain' || o.threeD);
   const sources: Record<string, SourceSpecification> = {
     base: { type: 'vector', tiles: ['seen://{z}/{x}/{y}'], minzoom: 0, maxzoom: vec?.maxzoom ?? 14, attribution: vec?.attribution ?? '© OpenStreetMap contributors' },
   };
@@ -41,7 +41,7 @@ export function buildStyle(o: StyleOptions): StyleSpecification {
   if (!useSat) add({ id: 'bld', type: 'fill', 'source-layer': 'buildings', minzoom: 14, maxzoom: o.threeD ? 14.5 : 24, paint: { 'fill-color': c.bld, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1] } });
 
   // roads: tunnels, surface, bridges — so stacked junctions read correctly
-  for (const [lvl, f] of [['tun', ['has', 'tunnel']], ['sur', ['all', ['!', ['has', 'tunnel']], ['!', ['has', 'bridge']]]], ['bri', ['has', 'bridge']]] as [string, Exp][]) {
+  if (roads) for (const [lvl, f] of [['tun', ['has', 'tunnel']], ['sur', ['all', ['!', ['has', 'tunnel']], ['!', ['has', 'bridge']]]], ['bri', ['has', 'bridge']]] as [string, Exp][]) {
     const road = (id: string, k: string[], fill: string, line: string, w: [number, number, number], minzoom: number) => {
       const filter = ['all', f, cls(...k)], [a, b, d] = w, lay = { 'line-cap': lvl === 'bri' ? 'butt' : 'round', 'line-join': 'round' };
       add({ id: `${id}-case-${lvl}`, type: 'line', 'source-layer': 'roads', minzoom: Math.max(minzoom, 9), filter, layout: lay, paint: { 'line-color': lvl === 'bri' ? c.border : line, 'line-width': width(a + 0.6, b + (lvl === 'bri' ? 2.6 : 1.4), d + 3), ...(lvl === 'tun' ? { 'line-dasharray': [2, 1.5] } : {}), 'line-opacity': useSat ? 0.5 : 1 } });
@@ -52,8 +52,8 @@ export function buildStyle(o: StyleOptions): StyleSpecification {
     road('main', MAIN, c.main, c.mainCase, [0.7, 3.4, 21], 8);
     road('mw', MW, c.mw, c.mwCase, [1.4, 4.2, 25], 5);
   }
-  add({ id: 'rail', type: 'line', 'source-layer': 'roads', minzoom: 9, filter: cls('rail'), paint: { 'line-color': c.border, 'line-width': 1.2, 'line-dasharray': [4, 2] } });
-  add({ id: 'aero', type: 'line', 'source-layer': 'roads', minzoom: 11, filter: cls('runway', 'taxiway'), paint: { 'line-color': c.roadCase, 'line-width': width(1, 6, 40) } });
+  if (roads) add({ id: 'rail', type: 'line', 'source-layer': 'roads', minzoom: 9, filter: cls('rail'), paint: { 'line-color': c.border, 'line-width': 1.2, 'line-dasharray': [4, 2] } });
+  if (roads) add({ id: 'aero', type: 'line', 'source-layer': 'roads', minzoom: 11, filter: cls('runway', 'taxiway'), paint: { 'line-color': c.roadCase, 'line-width': width(1, 6, 40) } });
   add({ id: 'border', type: 'line', 'source-layer': 'boundaries', paint: { 'line-color': c.border, 'line-width': 1.2, 'line-dasharray': [3, 2] } });
   if (o.threeD) {
     const height: Exp = ['to-number', ['coalesce', ['get', 'height'], '0'], 0], levels: Exp = ['to-number', ['coalesce', ['get', 'levels'], '0'], 0];

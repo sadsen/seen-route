@@ -10,7 +10,7 @@ import { startNav } from './nav.tsx';
 import { Body, budgetText, clock, cnt, dist, dur, Empty, Head, L, openPanel, plus, Section } from './kit.tsx';
 import { Directions } from './Directions.tsx';
 
-const FEATURE: Record<FeatureType, [string, string]> = { bridge: ['الجسور الكبيرة', 'Large bridges'], smallBridge: ['الجسور الصغيرة', 'Small bridges'], crossing: ['عبور فوق طريق سريع', 'Crossings over a highway'], tunnel: ['الأنفاق', 'Tunnels'], bump: ['المطبات', 'Speed bumps'], roundabout: ['الدوارات', 'Roundabouts'], signal: ['الإشارات', 'Signals'], left: ['الانعطافات اليسرى', 'Left turns'], uturn: ['الدوران للخلف', 'U-turns'], turn: ['الانعطافات', 'Turns'], unpaved: ['غير معبد', 'Unpaved'], dirt: ['ترابي', 'Dirt'], narrow: ['ضيق', 'Narrow'], steep: ['منحدرات', 'Steep parts'], flood: ['تجمع مياه', 'Water-prone'], unlit: ['غير مضاء', 'Unlit'], toll: ['رسوم', 'Tolls'], ferry: ['عبّارة', 'Ferry'], motorway: ['طريق سريع', 'Highway'], residential: ['أحياء سكنية', 'Neighbourhoods'], barrier: ['حواجز', 'Barriers'], merge: ['اندماجات', 'Merges'] };
+const FEATURE: Record<FeatureType, [string, string]> = { bridge: ['الجسور الكبيرة', 'Large bridges'], smallBridge: ['الجسور الصغيرة', 'Small bridges'], crossing: ['عبور فوق طريق سريع', 'Crossings over a highway'], tunnel: ['الأنفاق', 'Tunnels'], bump: ['المطبات', 'Speed bumps'], roundabout: ['الدوارات', 'Roundabouts'], signal: ['الإشارات', 'Signals'], left: ['الانعطافات اليسرى', 'Left turns'], uturn: ['الدوران للخلف', 'U-turns'], turn: ['الانعطافات', 'Turns'], unpaved: ['غير معبد', 'Unpaved'], dirt: ['ترابي', 'Dirt'], narrow: ['ضيق', 'Narrow'], steep: ['منحدرات', 'Steep parts'], flood: ['تجمع مياه', 'Water-prone'], unlit: ['غير مضاء', 'Unlit'], toll: ['رسوم', 'Tolls'], ferry: ['عبّارة', 'Ferry'], motorway: ['طريق سريع', 'Highway'], residential: ['أحياء سكنية', 'Neighbourhoods'], barrier: ['حواجز', 'Barriers'], merge: ['اندماجات', 'Merges'], serviceRoad: ['طرق الخدمة', 'Service roads'] };
 const roleName = (r: Route, plan?: PlanResult | null) => (r.role === 'full' ? (plan?.unmet ? tx('أقصى تحقيق لتفضيلاتك', 'Closest to your wishes') : tx('يتجنب كل ما طلبته', 'Avoids all you asked')) : r.role === 'preferred' ? (plan?.routes.some((x) => x.role === 'full') ? tx('ضمن حد الوقت', 'Within your time limit') : tx('حسب تفضيلاتك', 'Matches your preferences')) : r.role === 'fastest' ? tx('الأسرع دون تفضيلات', 'Fastest, preferences ignored') : plan && r.distance < 0.9 * Math.min(...plan.routes.filter((x) => x.role !== 'fastest' && x !== r && !(x.role === 'preferred' && plan.routes.some((y) => y.role === 'full'))).map((x) => x.distance)) ? tx('الأقصر ضمن طلباتك', 'Shortest within your rules') : tx('بديل يحترم طلباتك', 'Alternative within your rules'));
 export const missing = (m: Metric) => (m.state === 'noneRecorded' ? tx('لا يوجد مسجّل', 'None recorded') : tx('غير معروف', 'Unknown'));
 
@@ -66,7 +66,7 @@ export function RoutePanel() {
         <Summary r={r} />
         <div className="btns"><button className="btn" onClick={() => openPanel('analysis')}><Table2 size={18} />{tx('حلّل وقارن', 'Analyse')}</button></div>
         {r.role === 'fastest' && <div className="msg warn">{tx('هذا المسار للمقارنة ولا يراعي تفضيلاتك أو استبعاداتك.', 'This one is for comparison. It ignores your preferences and exclusions.')}</div>}
-        <Structures r={r} />
+        <Structures r={r} /><ServiceRoads r={r} />
         <Departure />
         <div className="btns">
           <button className="btn" aria-pressed={s.locked} onClick={() => { set({ locked: !s.locked }); void persistSession(); }}>{s.locked ? <Lock size={18} /> : <LockOpen size={18} />}{s.locked ? tx('مقفل', 'Locked') : tx('اقفل المسار', 'Lock route')}</button>
@@ -126,6 +126,17 @@ function Structures({ r }: { r: Route }) {
     <div data-testid="structures">{[...small, ...list.filter((f) => !small.includes(f))].slice(0, 15).map((f, i) => <button key={i} className="row" onClick={() => { set({ highlight: f.type, sheet: 'half' }); fly(f.at, 16); }}><span className="grow"><span className="t">{f.type === 'smallBridge' ? tx('جسر صغير', 'Small bridge') : f.type === 'crossing' ? tx('عبور فوق طريق سريع', 'Crossing over a highway') : f.type === 'bridge' ? tx('جسر كبير', 'Large bridge') : tx('نفق', 'Tunnel')}{f.facts?.name && <>: <bdi>{f.facts.name}</bdi></>}</span><small>{facts(f)}</small></span></button>)}</div>
   </Section>;
 }
+/** Beside which parts of the highway a service road can be driven. */
+function ServiceRoads({ r }: { r: Route }) {
+  const list = r.features.filter((f) => f.type === 'serviceRoad'); if (!list.length) return null;
+  const sum = (s: string) => list.filter((f) => f.facts?.state === s).reduce((n, f) => n + f.lengthM, 0), all = list.reduce((n, f) => n + f.lengthM, 0), open = sum('open');
+  return <Section title={tx('طريق الخدمة بجانب السريع', 'Service road beside the highway')}>
+    <div className={`msg ${open ? 'good' : ''}`} data-testid="service-sum">{open ? tx(`متاح للقيادة بجانب ${dist(open)} من أصل ${dist(all)} على الطريق السريع.`, `Open to drive beside ${dist(open)} of ${dist(all)} on highways.`) : tx(`لا يوجد طريق خدمة متاح مسجل بجانب ${dist(all)} على الطريق السريع.`, `No open service road is recorded beside ${dist(all)} on highways.`)}</div>
+    <div data-testid="service-roads">{list.slice(0, 15).map((f, i) => <button key={i} className="row" onClick={() => { set({ highlight: 'serviceRoad', sheet: 'half' }); fly(f.at, 14); }}><span className="grow"><span className={`t svc-t ${f.facts!.state}`}>{serviceText(f.facts!.state!)}</span><small>{tx(`لمسافة ${dist(f.lengthM)}، على بعد ${dist(f.alongM)} من البداية`, `for ${dist(f.lengthM)}, ${dist(f.alongM)} from the start`)}</small></span></button>)}</div>
+    <small>{tx('مستنتج من بيانات الخريطة: طريق مواز على يمين السريع وبنفس اتجاهه. لا يشمل الإغلاقات المؤقتة، فاتبع اللوحات.', 'Derived from map data: a parallel road on the right in the same direction. Temporary closures are not included; follow the signs.')}</small>
+  </Section>;
+}
+export const serviceText = (s: string) => (s === 'open' ? tx('طريق الخدمة متاح', 'Service road open') : s === 'closed' ? tx('طريق الخدمة مغلق أو قيد الإنشاء أو خاص', 'Service road closed, under construction or private') : tx('لا يوجد طريق خدمة مسجل', 'No service road recorded'));
 function Notes() {
   const plan = useStore((s) => s.plan)!;
   return <>{plan.notes.map((x, i) => <div key={i} className="msg">{L(x)}</div>)}

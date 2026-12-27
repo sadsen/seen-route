@@ -7,6 +7,7 @@ import { activeRoute, get, persistSession, set, setSettings, toast, tx, useStore
 import { map, placeMe, setDriven } from '../map/MapView.tsx';
 import { platform } from '../platform/index.ts';
 import { clock, Close, dist, dur } from './kit.tsx';
+import { serviceText } from './route.tsx';
 
 /** Moves the marker, the map and the counters smoothly along the route between two fixes, the way a car moves, instead of one jump a second. */
 class Glide {
@@ -78,9 +79,11 @@ export function NavOverlay() {
   }, []);
   if (!route) return null;
   const total = route.distance, now = left ?? { along: 0, remainingM: total, remainingMs: route.timeMs, next: null, toNextM: 0 }, share = Math.min(1, now.along / Math.max(1, total)), next = off ? n?.next : now.next ?? n?.next;
+  const svcs = route.features.filter((f) => f.type === 'serviceRoad'), svc = svcs.find((f) => now.along >= f.alongM && now.along < f.alongM + f.lengthM), after = svc && svcs.find((f) => f.alongM >= svc.alongM + svc.lengthM - 1 && f.alongM - svc.alongM - svc.lengthM < 30), rest = svc ? svc.alongM + svc.lengthM - now.along : 0;
   const over = n?.speedKmh != null && n.limitKmh != null && n.speedKmh > n.limitKmh + 3;
   return <>
     <div className="nav-top" role="status" aria-live="polite" data-testid="nav-top"><Sign i={next ?? null} /><div className="dist">{n ? dist(now.toNextM) : tx('نحدد موقعك…', 'Locating…')}</div><div className="txt">{gps ? (gps === 'denied' ? tx('الموقع غير مسموح. فعّله من إعدادات المتصفح.', 'Location is blocked. Allow it in your settings.') : tx('إشارة الموقع ضعيفة.', 'Weak location signal.')) : <bdi>{next?.text ?? ''}</bdi>}</div>{n?.after && n.next && n.next === next && n.next.distance < 400 && <div className="then">{tx('ثم', 'Then')}: <bdi>{n.after.text}</bdi></div>}</div>
+    {svc && !off && <div className={`svc ${svc.facts!.state}`} data-testid="nav-service"><b>{serviceText(svc.facts!.state!)}</b><span>{svc.facts!.state === 'none' ? after?.facts?.state === 'open' && tx(`، يبدأ بعد ${dist(rest)}`, `, starts in ${dist(rest)}`) : svc.facts!.state === 'open' ? tx(` على يمينك لمسافة ${dist(rest)}`, ` on your right for ${dist(rest)}`) : tx(` لمسافة ${dist(rest)}`, ` for ${dist(rest)}`)}</span></div>}
     {n && <div className="speed">{n.speedKmh != null && <div className={`now ${over ? 'over' : ''}`}><b>{n.speedKmh}</b>{tx('كم/س', 'km/h')}</div>}{n.limitKmh != null && <div className="limit" role="img" aria-label={tx(`السرعة المحددة ${n.limitKmh}`, `Speed limit ${n.limitKmh}`)}>{n.limitKmh}</div>}</div>}
     {nav.simulate && <div className="sim">{tx('محاكاة', 'Simulation')}{speedUp > 1 && ` ×${speedUp}`}</div>}
     {off && <div className="nav-alert msg warn stack" role="alert"><strong>{off === 'busy' ? tx('نعيد الحساب بتفضيلاتك نفسها…', 'Rerouting with the same preferences…') : off === 'fail' ? tx('تعذر إيجاد مسار بديل ضمن قيودك.', 'No new route fits your rules.') : tx('خرجت عن المسار.', 'You left the route.')}</strong>{off !== 'busy' && <div className="btns"><button className="btn main" onClick={() => void reroute()}>{tx('أعد حساب المسار', 'Reroute')}</button><button className="btn" onClick={() => setOff('')}>{tx('أكمل كما هو', 'Keep this route')}</button></div>}</div>}

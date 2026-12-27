@@ -18,7 +18,7 @@ export default defineConfig({
     name: 'seen-trial',
     transformIndexHtml: (h) => h.replace(/\s*<link rel="(manifest|icon|apple-touch-icon)"[^>]*>/g, '').replace(/(<title>)[^<]*(<\/title>)/, '$1سين | المسار — تجربة الرياض$2\n    <meta name="claude:search" content="نسخة تجربة تعمل داخل المتصفح من تطبيق سين المسار: خريطة عربية لمدينة الرياض وتخطيط مسارات بالسيارة وفق تفضيلات القيادة مثل تجنب الجسور والأنفاق واستبعاد شوارع محددة، مع البحث والمقارنة والمحاكاة. Arabic RTL route planner and map for Riyadh.">')
       .replace('<div id="root"></div>', '<div id="root"><div class="trial-load"><strong>سين | المسار</strong><progress id="load" max="1" value="0" aria-label="التحميل"></progress><span id="load-text" role="status">تحميل خريطة الرياض وشبكة طرقها…</span><small>نسخة تجربة تغطي مدينة الرياض. نحو 30 ميجابايت، ويُحسب المسار داخل جهازك.</small></div></div>'),
-    closeBundle() { mkdirSync(`${out}data`, { recursive: true }); for (const [k, v] of Object.entries(packed)) writeFileSync(`${out}data/${k}`, v); },
+    closeBundle() { mkdirSync(`${out}data`, { recursive: true }); for (const [k, v] of Object.entries(packed)) writeFileSync(`${out}data/${k}`, v); writeFileSync(`${out}data/service-roads.json`, readFileSync(`${from}local/service-roads.json`)); },
   }],
   worker: { format: 'iife' },
   build: { target: 'es2022', outDir: 'dist-trial', chunkSizeWarningLimit: 1500, modulePreload: false },

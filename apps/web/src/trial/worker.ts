@@ -9,9 +9,11 @@ async function handle(method: string, path: string, body: Record<string, unknown
   const req = (raw: unknown): PlanRequest => ({ ...planRequest(raw), hazards: [], live: { traffic: false, closures: false, weather: false } as never });
   switch (`${method} ${u.pathname}`) {
     case 'GET /api/config': return {
-      maps: [{ id: 'seen', name: { ar: 'خريطة سين', en: 'SEEN map' }, kind: 'vector', type: 'pmtiles', url: 'trial', attribution: '© OpenStreetMap contributors', license: 'ODbL 1.0', offline: false, maxzoom: 14 }],
+      maps: [{ id: 'seen', name: { ar: 'خريطة سين', en: 'SEEN map' }, kind: 'vector', type: 'pmtiles', url: 'trial', attribution: '© OpenStreetMap contributors', license: 'ODbL 1.0', offline: false, maxzoom: 14 },
+        { id: 's2', name: { ar: 'صور الأقمار الصناعية', en: 'Satellite' }, kind: 'satellite', type: 'raster', url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg', attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)', license: 'CC BY-NC-SA 4.0 (non-commercial)', offline: false, maxzoom: 14 },
+        { id: 'dem', name: { ar: 'التضاريس', en: 'Terrain' }, kind: 'terrain', type: 'dem', url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', attribution: 'Terrain Tiles: Mapzen, SRTM, GMTED2010', license: 'Open data (AWS Terrain Tiles)', offline: false, maxzoom: 13 }],
       obstacles: [], profiles: DEFAULT_PROFILES, features: { roundTrip: true, corridor: true, reports: false, accounts: false, assistantAi: false, terrain3d: false }, coverage: [], engine: await e.meta(), capabilities: [...(await e.capabilities())],
-      live: { weather: false, traffic: false, closures: false }, attributions: [{ name: 'OpenStreetMap', text: '© OpenStreetMap contributors', license: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' }],
+      live: { weather: false, traffic: false, closures: false }, attributions: [{ name: 'OpenStreetMap', text: '© OpenStreetMap contributors', license: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' }, { name: 'EOxCloudless 2025', text: 'Contains modified Copernicus Sentinel data 2025', license: 'CC BY-NC-SA 4.0', url: 'https://cloudless.eox.at' }, { name: 'AWS Terrain Tiles', text: 'Mapzen, SRTM, GMTED2010', license: 'Open data', url: 'https://registry.opendata.aws/terrain-tiles/' }],
     };
     case 'POST /api/plan': return planRoute(e, req(body));
     case 'POST /api/return': return planReturn(e, req(body.request), (body.outbound as LngLat[]).map((p) => point(p, 'outbound')));

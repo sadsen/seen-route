@@ -46,3 +46,8 @@ export const parseRemote = (text: string, lang: string) => api<ParsedCommand>('P
 export const reportsIn = (b: [number, number, number, number]) => api<Report[]>('GET', `/api/reports?w=${b[0].toFixed(3)}&s=${b[1].toFixed(3)}&e=${b[2].toFixed(3)}&n=${b[3].toFixed(3)}`);
 export const sendReport = (type: string, point: LngLat, note: string) => api<{ id: string; duplicate: boolean }>('POST', '/api/reports', { type, point, note });
 export type { PrefId };
+
+/** Service roads beside highways as [state, flat lon/lat list], from scripts/data/frontage.py. */
+export async function serviceRoadLines(): Promise<['open' | 'closed', number[]][]> {
+  const r = await fetch(TRIAL ? new URL('data/service-roads.json', document.baseURI) : `${platform.apiBase}/tiles/service-roads.json`); if (!r.ok) throw new Error(String(r.status)); return r.json();
+}

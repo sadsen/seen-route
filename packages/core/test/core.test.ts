@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arabicStep, activeExclusions, compileGraphHopper, complexityScore, DEFAULT_PARAMS, DEFAULT_PROFILES, isActive, lineHitsPolygon, Navigator, parseCommand, parseLink, planRequest, PREFS, sanitizeCommand, sharePlace, shareRoute, suggest, toGpx, tripStats, type Exclusion, type LngLat, type Route } from '../src/index.ts';
+import { arabicStep, activeExclusions, compileGraphHopper, complexityScore, DEFAULT_PARAMS, DEFAULT_PROFILES, isActive, lineHitsPolygon, Navigator, parseCommand, parseLink, planRequest, PREFS, serviceRoads, sanitizeCommand, sharePlace, shareRoute, suggest, toGpx, tripStats, type Exclusion, type LngLat, type Route } from '../src/index.ts';
 
 const caps = new Set(PREFS.flatMap((p) => p.ev));
 const plan = (levels = {}, strength = 1, extra = {}) => ({ goal: 'fastest' as const, strength, levels, params: DEFAULT_PARAMS, unknown: 'allow' as const, exclusions: [], hazards: [], ...extra });
@@ -110,4 +110,14 @@ describe('Arabic driving steps', () => {
     for (const x of [-98, -8, -7, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]) expect(arabicStep(x, 'طريق العروبة', 2)).not.toMatch(/الشمال|[A-Za-z]/);
     expect(arabicStep(-7)).toBe('الزم اليسار'); expect(arabicStep(6, '', 2)).toBe('عند الدوار خذ المخرج الثاني');
   });
+});
+
+describe('service roads beside highways', () => {
+  const pts = Array.from({ length: 101 }, (_, i): [number, number] => [46 + i / 1012.35, 0]), cum = pts.map((_, i) => i * 100), m = 100; // ten kilometres, a point every 100 m
+  const seg = (a: number, b: number, road_class: string, seen_link = 'NO') => ({ from: a / m, to: b / m, meters: b - a, attrs: { road_class, seen_link } });
+  const row = (alongM: number, subtype: string) => ({ type: 'frontage', subtype, lat: 0, lon: 46, alongM });
+  const run = (segs: ReturnType<typeof seg>[], rows: ReturnType<typeof row>[] | null) => serviceRoads(pts, segs, rows, cum).map((f) => [f.facts!.state, f.alongM, f.lengthM]);
+  it('gives each stretch its state, also when the route joins between two rows', () => expect(run([seg(0, 1000, 'PRIMARY'), seg(1000, 9000, 'MOTORWAY'), seg(9000, 10000, 'SECONDARY')], [row(1200, 'open;was=open'), row(4000, 'closed;was=open'), row(6000, 'none;was=closed')])).toEqual([['open', 1000, 3000], ['closed', 4000, 2000], ['none', 6000, 3000]]));
+  it('ignores a break shorter than 200 m between equal stretches', () => expect(run([seg(0, 5000, 'TRUNK')], [row(0, 'open;was=open'), row(2000, 'none;was=open'), row(2150, 'open;was=none')])).toEqual([['open', 0, 5000]]));
+  it('says nothing on ramps, on ordinary roads and where the data has no rows', () => { expect(run([seg(0, 5000, 'MOTORWAY', 'YES')], [row(100, 'open;was=open')])).toEqual([]); expect(run([seg(0, 5000, 'PRIMARY')], [row(100, 'open;was=open')])).toEqual([]); expect(run([seg(0, 5000, 'MOTORWAY')], null)).toEqual([]); });
 });

@@ -2,7 +2,7 @@ import { activeExclusions, circle, buffer, expired, mainRoute, meters, parseLink
 import { platform } from '../platform/index.ts';
 import * as api from './api.ts';
 import { BOXED, TRIAL } from '../trial/flag.ts';
-import { activeRoute, activeVehicle, get, persistSession, profiles, save, set, toast, tx, uid, type PointPick, type Slot } from './store.ts';
+import { keepStorage, activeRoute, activeVehicle, get, persistSession, profiles, save, set, toast, tx, uid, type PointPick, type Slot } from './store.ts';
 
 export const errText = (e: unknown): string => {
   const c = e instanceof api.ApiError ? e.code : '';
@@ -106,15 +106,15 @@ function remember(p: PointPick) { if (get().settings.history && p.name && p.name
 
 export function setLevel(id: PrefId, level: Level) {
   pushUndo();
-  const s = get(); set({ draft: { ...s.draft, levels: { ...s.draft.levels, [id]: level } }, draftDirty: true });
+  const s = get(); set({ draft: { ...s.draft, levels: { ...s.draft.levels, [id]: level } }, draftDirty: true, own: null }); keepStorage();
   if (s.settings.learning) save('tweak', { id: uid(), at: new Date().toISOString(), pref: id, level });
   later();
 }
-export function patchDraft(p: Partial<DrivingProfile>) { set((s) => ({ draft: { ...s.draft, ...p }, draftDirty: true })); later(); }
+export function patchDraft(p: Partial<DrivingProfile>) { set((s) => ({ draft: { ...s.draft, ...p }, draftDirty: true, own: null })); keepStorage(); later(); }
 let t: ReturnType<typeof setTimeout> | undefined;
 function later() { void persistSession(true); clearTimeout(t); t = setTimeout(() => { if (get().stops.length) void replan(); }, 450); }
-export function useProfile(id: string) { const p = profiles(get()).find((x) => x.id === id); if (!p) return; pushUndo(); set({ draft: structuredClone(p), draftDirty: false }); later(); }
-export function saveDraftAs(name: string) { const s = get(), p: DrivingProfile = { ...s.draft, id: uid(), builtin: false, name: { ar: name, en: name } }; save('profile', p); set({ draft: p, draftDirty: false }); void persistSession(true); return p; }
+export function useProfile(id: string) { const p = profiles(get()).find((x) => x.id === id); if (!p) return; pushUndo(); set({ draft: structuredClone(p), draftDirty: false, own: null }); keepStorage(); later(); }
+export function saveDraftAs(name: string) { const s = get(), p: DrivingProfile = { ...s.draft, id: uid(), builtin: false, name: { ar: name, en: name } }; save('profile', p); set({ draft: p, draftDirty: false, own: null }); void persistSession(true); return p; }
 
 // ---- exclusions ----
 export async function excludeStreet(p: LngLat, scope: 'street' | 'segment' | 'junction') {
@@ -149,7 +149,7 @@ export async function openLink(text: string): Promise<boolean> {
 export async function applyCommand(c: ParsedCommand): Promise<string | null> {
   const s = get();
   const draft: DrivingProfile = { ...s.draft, levels: { ...s.draft.levels, ...c.levels }, ...(c.goal ? { goal: c.goal } : {}), ...(c.budget ? { budget: c.budget } : {}) };
-  pushUndo(); set({ draft, draftDirty: true }); void persistSession(true);
+  pushUndo(); set({ draft, draftDirty: true, own: null }); void persistSession(true);
   let dest: PointPick | null = null;
   if (c.destination?.kind === 'saved') { const key = c.destination.key, p = s.items.place.find((x) => x.tag === key); if (!p) return key === 'home' ? tx('لم تحفظ موقع البيت بعد. ابحث عنه أو اضغط مطولًا عليه في الخريطة ثم احفظه «البيت».', 'Home is not saved yet. Find it or long-press it on the map, then save it as Home.') : tx('لم تحفظ موقع العمل بعد.', 'Work is not saved yet.'); dest = p; }
   if (c.destination?.kind === 'search') { const r = await api.search(c.destination.query, s.me?.point ?? s.view.center); if (!r[0]) return tx(`لم أجد «${c.destination.query}» في بيانات الخريطة.`, `“${c.destination.query}” is not in the map data.`); dest = { point: [r[0].lon, r[0].lat], name: r[0].name }; }

@@ -242,7 +242,7 @@ app.get('/api/health', async (c) => { const s = await getSettings(c.env); let en
 app.all('/api/*', () => { throw new HttpError(404, 'not_found'); });
 
 // ---- self-hosted tiles (PMTiles over HTTP range requests) ----
-app.get('/tiles/:file{[a-z0-9-]+\\.pmtiles}', async (c) => {
+app.get('/tiles/:file{[a-z0-9-]+\\.(?:pmtiles|json)}', async (c) => {
   const file = c.req.param('file'), range = c.req.header('range');
   const h = new Headers({ 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range, content-length, etag', 'cache-control': 'public, max-age=86400' });
   if (c.env.TILES) {

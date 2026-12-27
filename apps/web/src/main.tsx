@@ -7,7 +7,7 @@ import { initPlatform, platform } from './platform/index.ts';
 import { App } from './ui/App.tsx';
 import { fly } from './map/MapView.tsx';
 import { startTrial } from './trial/none.ts';
-import { TRIAL } from './trial/flag.ts';
+import { BOXED, TRIAL } from './trial/flag.ts';
 import './styles.css';
 
 const Root = () => <App key={useStore((s) => s.settings.lang)} />;
@@ -21,7 +21,8 @@ async function start() {
   await reload().catch(() => set({ ready: true })); // private windows without IndexedDB still work, just without saving
   createRoot(document.getElementById('root')!).render(<Root />);
   dropExpired(); void initLocation().then(() => { const s = get(); if (s.me && !s.stops.length && !s.nav) fly(s.me.point, 13); });
-  const config = async () => { try { set({ config: await getConfig() }); if (!get().draftDirty) { const p = profiles(get()).find((x) => x.id === get().draft.id); if (p) set({ draft: structuredClone(p) }); } } catch { /* offline or server down: defaults stay in place */ } };
+  const config = async () => { try { const c = await getConfig(); set({ config: BOXED ? { ...c, maps: c.maps.filter((m) => m.kind === 'vector') } : c }); // a framed page may not load imagery
+     if (!get().draftDirty) { const p = profiles(get()).find((x) => x.id === get().draft.id); if (p) set({ draft: structuredClone(p) }); } } catch { /* offline or server down: defaults stay in place */ } };
   await Promise.all([config(), restoreSession()]);
   startAutoSync(); addEventListener('online', () => { if (!get().config) void config(); });
   const q = new URLSearchParams(location.search), shared = [q.get('share_url'), q.get('share_text'), q.get('share_title')].filter(Boolean).join(' '), open = q.get('open');
