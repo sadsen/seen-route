@@ -15,6 +15,7 @@ jobs:
         with: { python-version: '3.12' }
       - run: npm ci
       - run: pip install osmium
+      - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool   # used by scripts/data/prepare.py
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
